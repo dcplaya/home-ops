@@ -52,6 +52,13 @@ spec:
       advertisements:
         matchLabels:
           advertise: bgp
+---
+apiVersion: cilium.io/v2
+kind: CiliumBGPPeerConfig
+metadata:
+  name: bgp-peer-config-v6
+spec:
+  families:
     - afi: ipv6
       safi: unicast
       advertisements:
@@ -75,3 +82,11 @@ spec:
           peerAddress: 10.200.2.1
           peerConfigRef:
             name: bgp-peer-config-v4
+        - name: peer-64513-v6
+          peerASN: 64513
+          autoDiscovery:
+            mode: DefaultGateway
+            defaultGateway:
+              addressFamily: ipv6
+          peerConfigRef:
+            name: bgp-peer-config-v6
