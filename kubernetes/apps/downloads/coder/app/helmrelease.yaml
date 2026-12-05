@@ -67,6 +67,28 @@ spec:
         serviceAccount:
           identifier: coder
 
+        initContainers:
+          install-agy:
+            image:
+              repository: ghcr.io/coder/code-server
+              tag: "4.145.2@sha256:09565f9e07f5624554e295e8bab0e2fec4a7c533eb3cff459ed6596a4d3d7c1c"
+              pullPolicy: IfNotPresent
+            command:
+              - /bin/bash
+              - -c
+              - |
+                set -euo pipefail
+                if [ ! -x "/home/coder/.local/bin/agy" ]; then
+                  echo "Installing Antigravity CLI (agy)..."
+                  curl -fsSL https://antigravity.google/cli/install.sh | bash
+                else
+                  echo "Antigravity CLI already installed: $(/home/coder/.local/bin/agy --version)"
+                  # Uncomment below if you also want agy to auto-update on every pod restart:
+                  # /home/coder/.local/bin/agy update || true
+                fi
+            env:
+              HOME: "/home/coder"
+
         containers:
           app:
             image:
