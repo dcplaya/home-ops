@@ -99,6 +99,8 @@ spec:
           overseerr:
             app:
             - path: /app/config/Backups
+      tmp:
+        type: emptyDir
 
     route:
       app:
