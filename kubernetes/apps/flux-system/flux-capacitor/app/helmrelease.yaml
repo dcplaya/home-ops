@@ -41,7 +41,8 @@ spec:
                 memory: 2Gi
                 ephemeral-storage: 2Gi
 
-    # defaultPodOptions:
+    defaultPodOptions:
+      automountServiceAccountToken: true
     #   securityContext:
     #     runAsNonRoot: true
     #     runAsUser: 568
