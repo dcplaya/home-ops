@@ -8,6 +8,8 @@ spec:
   blocks:
     - start: 10.200.2.100
       stop: 10.200.2.250
+    - start: fd00:200:2::100
+      stop: fd00:200:2::250
 ---
 apiVersion: cilium.io/v2alpha1
 kind: CiliumL2AnnouncementPolicy
@@ -46,6 +48,11 @@ metadata:
 spec:
   families:
     - afi: ipv4
+      safi: unicast
+      advertisements:
+        matchLabels:
+          advertise: bgp
+    - afi: ipv6
       safi: unicast
       advertisements:
         matchLabels:
