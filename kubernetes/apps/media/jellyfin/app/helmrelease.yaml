@@ -30,6 +30,19 @@ spec:
       jellyfin:
         annotations:
           reloader.stakater.com/auto: "true"
+        initContainers:
+          init-config:
+            image:
+              repository: ghcr.io/jellyfin/jellyfin
+              tag: 10.11.11@sha256:45f648c382a0c8b552582fcea40e95cb17c5d475473a891cba0eb7523fb92112
+            command:
+              - mkdir
+              - -p
+              - /config/data
+            securityContext:
+              allowPrivilegeEscalation: false
+              capabilities: { drop: ["ALL"] }
+              readOnlyRootFilesystem: true
         containers:
           jellyfin:
             image:
@@ -123,6 +136,8 @@ spec:
         existingClaim: ${VOLSYNC_CLAIM}
         advancedMounts:
           jellyfin:
+            init-config:
+              - path: /config
             jellyfin:
               - path: /config
       config-vue:
