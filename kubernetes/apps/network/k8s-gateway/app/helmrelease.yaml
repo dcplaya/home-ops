@@ -16,6 +16,10 @@ spec:
       type: LoadBalancer
       port: 53
       annotations:
-        lbipam.cilium.io/ips: "10.200.2.101"
+        lbipam.cilium.io/ips: "10.200.2.101,fd00:200:2::101"
       externalTrafficPolicy: Cluster
+      ipFamilyPolicy: PreferDualStack
+      ipFamilies:
+        - IPv4
+        - IPv6
     watchedResources: ["HTTPRoute", "Service"]
