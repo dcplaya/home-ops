@@ -1,0 +1,141 @@
+---
+name: "Post-Merge Cluster Verify"
+
+on:
+  workflow_dispatch:
+  push:
+    branches: ["main"]
+    paths:
+      - "kubernetes/**"
+      - ".github/workflows/post-merge-verify.yaml"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}
+  cancel-in-progress: true
+
+jobs:
+  verify:
+    name: Verify Flux & Cluster Health
+    runs-on: home-ops-runner
+    timeout-minutes: 10
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Setup kubectl and jq
+        uses: jdx/mise-action@7e2b3c3d1450331892809a84e22e30e3f52c1e92 # v5.5.0
+        env:
+          GITHUB_TOKEN: "${{ secrets.GITHUB_TOKEN }}"
+        with:
+          cache: true
+          install_args: aqua:kubernetes/kubectl aqua:jqlang/jq
+
+      - name: Wait for Flux reconciliation and verify cluster health
+        env:
+          TARGET_SHA: ${{ github.sha }}
+        run: |
+          set -euo pipefail
+          # Use the pod's read-only in-cluster ServiceAccount token, not .mise.toml's KUBECONFIG
+          unset KUBECONFIG
+
+          echo "Waiting for GitRepository/flux-system to sync ${TARGET_SHA}..."
+          for i in $(seq 1 36); do
+            rev="$(kubectl -n flux-system get gitrepository flux-system -o jsonpath='{.status.artifact.revision}' 2>/dev/null || true)"
+            echo "  [${i}/36] flux-system revision: ${rev}"
+            if [[ "${rev}" == *"${TARGET_SHA}"* ]]; then
+              echo "Flux synced target commit; waiting briefly for controllers to pick up changes..."
+              sleep 10
+              break
+            fi
+            sleep 5
+          done
+
+          echo "Waiting for in-progress Flux Kustomizations and HelmReleases to settle..."
+          for i in $(seq 1 48); do
+            ks_pending="$(kubectl get kustomizations.kustomize.toolkit.fluxcd.io -A -o json \
+              | jq '[.items[] | select((.status.conditions // [] | map(select(.type=="Ready")) | .[0].status) == "Unknown")] | length')"
+            hr_pending="$(kubectl get helmreleases.helm.toolkit.fluxcd.io -A -o json \
+              | jq '[.items[] | select((.status.conditions // [] | map(select(.type=="Ready")) | .[0].status) == "Unknown")] | length')"
+            echo "  [${i}/48] In-progress Kustomizations: ${ks_pending}, HelmReleases: ${hr_pending}"
+            if [[ "${ks_pending}" -eq 0 && "${hr_pending}" -eq 0 ]]; then
+              break
+            fi
+            sleep 5
+          done
+
+          failed=0
+
+          bad_ks="$(kubectl get kustomizations.kustomize.toolkit.fluxcd.io -A -o json | jq -r '
+            .items[]
+            | (.status.conditions // [] | map(select(.type=="Ready")) | .[0]) as $r
+            | select($r.status != "True")
+            | "- `\(.metadata.namespace)/\(.metadata.name)`: \($r.status // "Unknown") (\($r.reason // "")) — \($r.message // "")"
+          ')"
+
+          bad_hr="$(kubectl get helmreleases.helm.toolkit.fluxcd.io -A -o json | jq -r '
+            .items[]
+            | (.status.conditions // [] | map(select(.type=="Ready")) | .[0]) as $r
+            | select($r.status != "True")
+            | "- `\(.metadata.namespace)/\(.metadata.name)`: \($r.status // "Unknown") (\($r.reason // "")) — \($r.message // "")"
+          ')"
+
+          bad_pods="$(kubectl get pods -A -o json | jq -r '
+            .items[]
+            | . as $pod
+            | [
+                (.status.initContainerStatuses // [])[],
+                (.status.containerStatuses // [])[]
+              ]
+            | map(
+                select(
+                  (.state.waiting.reason // "" | test("CrashLoopBackOff|ImagePullBackOff|ErrImagePull|CreateContainerConfigError|InvalidImageName"))
+                  or (.lastState.terminated.reason // "" == "OOMKilled" and .ready == false)
+                )
+              )
+            | select(length > 0)
+            | "\($pod.metadata.namespace) \($pod.metadata.name) \(.[0].name) \(.[0].state.waiting.reason // .[0].lastState.terminated.reason)"
+          ')"
+
+          {
+            echo "## Post-Merge Cluster Verification (\`${TARGET_SHA:0:9}\`)"
+            echo ""
+            if [[ -n "${bad_ks}" ]]; then
+              echo "### Unhealthy Kustomizations"
+              echo "${bad_ks}"
+              echo ""
+              failed=1
+            fi
+            if [[ -n "${bad_hr}" ]]; then
+              echo "### Unhealthy HelmReleases"
+              echo "${bad_hr}"
+              echo ""
+              failed=1
+            fi
+            if [[ -n "${bad_pods}" ]]; then
+              echo "### Unhealthy Pods"
+              while IFS=' ' read -r ns pod container reason; do
+                [[ -z "${ns}" ]] && continue
+                echo "#### \`${ns}/${pod}\` (\`${container}\`: ${reason})"
+                echo '```'
+                kubectl -n "${ns}" logs "${pod}" -c "${container}" --tail=25 2>&1 \
+                  || kubectl -n "${ns}" logs "${pod}" -c "${container}" --previous --tail=25 2>&1 \
+                  || true
+                echo '```'
+              done <<< "${bad_pods}"
+              echo ""
+              failed=1
+            fi
+            if [[ "${failed}" -eq 0 ]]; then
+              echo "All Flux Kustomizations, HelmReleases, and pods are healthy."
+            fi
+          } >> "${GITHUB_STEP_SUMMARY}"
+
+          cat "${GITHUB_STEP_SUMMARY}"
+
+          if [[ "${failed}" -ne 0 ]]; then
+            echo "Cluster verification failed — see summary above." >&2
+            exit 1
+          fi
