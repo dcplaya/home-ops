@@ -84,7 +84,15 @@ if ! printf '%s' "${kubeconform_input}" | kubeconform \
   errors=$((errors + 1))
 fi
 
-echo "=== 4. Advisory: readOnlyRootFilesystem without tmp mount ==="
+echo "=== 4. Checking for destructive HelmRelease uninstall remediation ==="
+while IFS= read -r file; do
+  [[ -z "${file}" ]] && continue
+  echo "ERROR: ${file} sets 'strategy: uninstall' (use cluster-wide RemediateOnFailure rollback instead)" >&2
+  errors=$((errors + 1))
+done < <(grep -rln 'strategy: uninstall' kubernetes/apps || true)
+echo "HelmRelease remediation check complete."
+
+echo "=== 5. Advisory: readOnlyRootFilesystem without tmp mount ==="
 missing_tmp=0
 while IFS= read -r file; do
   [[ -z "${file}" ]] && continue
