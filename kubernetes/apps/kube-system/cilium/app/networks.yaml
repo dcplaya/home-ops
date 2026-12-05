@@ -84,9 +84,6 @@ spec:
             name: bgp-peer-config-v4
         - name: peer-64513-v6
           peerASN: 64513
-          autoDiscovery:
-            mode: DefaultGateway
-            defaultGateway:
-              addressFamily: ipv6
+          peerAddress: "2601:642:4e00:2a65::1"
           peerConfigRef:
             name: bgp-peer-config-v6
