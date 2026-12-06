@@ -154,21 +154,87 @@ jobs:
           set -euo pipefail
           python3 -m pip install --quiet esphome
 
-          # Generate placeholder secrets.yaml for any !secret references
-          {
-            grep -roh '!secret [a-zA-Z0-9_-]*' ESPHomeConfigs/ | awk '{print $2}' | sort -u | while IFS= read -r key; do
-              [[ -z "${key}" ]] && continue
-              if [[ "${key}" == *"encryption"* ]]; then
-                echo "${key}: \"AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=\""
-              else
-                echo "${key}: \"ci-placeholder\""
-              fi
-            done
-          } > ESPHomeConfigs/secrets.yaml
+          python3 - <<'PY'
+          import base64
+          import glob
+          import os
+          import re
+          import subprocess
+          import sys
 
-          shopt -s nullglob
-          for cfg in ESPHomeConfigs/*.yaml; do
-            [[ "$(basename "${cfg}")" == "secrets.yaml" ]] && continue
-            echo "Validating ${cfg}..."
-            esphome config "${cfg}" >/dev/null
-          done
+          cfg_dir = "ESPHomeConfigs"
+          dummy_key = base64.b64encode(os.urandom(32)).decode()
+
+          def placeholder_value(name: str) -> str:
+              if "encryption" in name:
+                  return dummy_key
+              if "domain" in name:
+                  return ".local"
+              if "delay" in name or "time" in name:
+                  return "0s"
+              if "power" in name:
+                  return "0.1"
+              if "gamma" in name:
+                  return "1.0"
+              return "ci-placeholder"
+
+          configs = sorted(
+              p for p in glob.glob(os.path.join(cfg_dir, "*.yaml"))
+              if os.path.basename(p) != "secrets.yaml"
+              and not os.path.basename(p).startswith("_ci_")
+          )
+
+          secrets_path = os.path.join(cfg_dir, "secrets.yaml")
+          temp_files = [secrets_path]
+
+          try:
+              # Generate placeholder secrets.yaml for any !secret references
+              secret_keys = set()
+              for cfg in configs:
+                  with open(cfg, encoding="utf-8") as fh:
+                      secret_keys.update(re.findall(r"!secret\s+([a-zA-Z0-9_-]+)", fh.read()))
+
+              with open(secrets_path, "w", encoding="utf-8") as fh:
+                  for key in sorted(secret_keys):
+                      fh.write(f'{key}: "{placeholder_value(key)}"\n')
+
+              for cfg in configs:
+                  base = os.path.basename(cfg)
+                  with open(cfg, encoding="utf-8") as fh:
+                      text = fh.read()
+
+                  subs = sorted(set(re.findall(r"\$\{([a-zA-Z0-9_]+)\}", text)))
+                  has_esphome = bool(re.search(r"^esphome:", text, re.MULTILINE))
+
+                  if subs or not has_esphome:
+                      # Package file: wrap with placeholder substitutions / esphome block
+                      target = os.path.join(cfg_dir, f"_ci_{base}")
+                      temp_files.append(target)
+                      lines = []
+                      if subs:
+                          lines.append("substitutions:")
+                          for var in subs:
+                              lines.append(f'  {var}: "{placeholder_value(var)}"')
+                      if not has_esphome:
+                          lines.append("esphome:")
+                          lines.append('  name: "ci-placeholder"')
+                      lines.append("packages:")
+                      lines.append(f"  target: !include {base}")
+                      with open(target, "w", encoding="utf-8") as fh:
+                          fh.write("\n".join(lines) + "\n")
+                  else:
+                      target = cfg
+
+                  print(f"Validating {cfg}...", flush=True)
+                  result = subprocess.run(
+                      ["esphome", "config", target],
+                      stdout=subprocess.DEVNULL,
+                      check=False,
+                  )
+                  if result.returncode != 0:
+                      sys.exit(result.returncode)
+          finally:
+              for path in temp_files:
+                  if os.path.exists(path):
+                      os.remove(path)
+          PY
