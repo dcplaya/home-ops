@@ -124,11 +124,16 @@ spec:
                 grep -qF 'mise activate bash' "$BASHRC" || echo 'eval "$(/home/coder/.local/bin/mise activate bash)"' >> "$BASHRC"
                 grep -qF 'atuin init bash' "$BASHRC" || echo 'if command -v atuin >/dev/null 2>&1; then eval "$(atuin init bash)"; fi' >> "$BASHRC"
 
-                # 5. Install SSH keys with 0600 permissions (OpenSSH reads /home/node/.ssh from /etc/passwd)
+                # 5. Install SSH and SOPS age keys with 0600 permissions
+                #    (avoids kubelet creating parent dirs as root:root and OpenSSH rejecting 0644)
                 if [ -f "/var/run/secrets/theia/ssh-privkey" ]; then
-                  install -m 700 -d /home/coder/.ssh
+                  mkdir -p /home/coder/.ssh
                   install -m 600 /var/run/secrets/theia/ssh-privkey /home/coder/.ssh/id_ed25519
                   install -m 644 /var/run/secrets/theia/ssh-pubkey /home/coder/.ssh/id_ed25519.pub
+                fi
+                if [ -f "/var/run/secrets/theia/age.agekey" ]; then
+                  mkdir -p /home/coder/.config/sops/age
+                  install -m 600 /var/run/secrets/theia/age.agekey /home/coder/.config/sops/age/keys.txt
                 fi
             env:
               HOME: "/home/coder"
@@ -235,10 +240,6 @@ spec:
           theia:
             init-tools:
             - path: "/var/run/secrets/theia"
-              readOnly: true
-            app:
-            - subPath: "age.agekey"
-              path: "/home/coder/.config/sops/age/keys.txt"
               readOnly: true
       talos-admin:
         enabled: true
