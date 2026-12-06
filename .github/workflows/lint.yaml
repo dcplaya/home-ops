@@ -143,6 +143,9 @@ jobs:
     needs: changes
     if: ${{ needs.changes.outputs.esphome == 'true' }}
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      pull-requests: write
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -171,13 +174,18 @@ jobs:
           python3 - <<'PY'
           import base64
           import glob
+          import gzip
           import os
           import re
           import subprocess
           import sys
 
           cfg_dir = "ESPHomeConfigs"
+          summary_path = "/tmp/esphome-summary.md"
           dummy_key = base64.b64encode(os.urandom(32)).decode()
+          ansi_re = re.compile(r"\x1b\[[0-9;]*m")
+          ram_re = re.compile(r"RAM:\s+\[[^\]]+\]\s+([0-9.]+)%\s+\(used\s+(\d+)\s+bytes\s+from\s+(\d+)\s+bytes\)")
+          flash_re = re.compile(r"Flash:\s+\[[^\]]+\]\s+([0-9.]+)%\s+\(used\s+(\d+)\s+bytes\s+from\s+(\d+)\s+bytes\)")
 
           def placeholder_value(name: str) -> str:
               if "encryption" in name:
@@ -216,6 +224,8 @@ jobs:
 
           secrets_path = os.path.join(cfg_dir, "secrets.yaml")
           temp_files = [secrets_path]
+          rows = []
+          failed = False
 
           try:
               # Generate placeholder secrets.yaml for any !secret references
@@ -235,6 +245,7 @@ jobs:
 
                   subs = sorted(set(re.findall(r"\$\{([a-zA-Z0-9_]+)\}", text)))
                   has_esphome = bool(re.search(r"^esphome:", text, re.MULTILINE))
+                  device_slug = "ci-placeholder"
 
                   if subs or not has_esphome:
                       # Package file: wrap with placeholder substitutions / esphome block
@@ -247,7 +258,7 @@ jobs:
                               lines.append(f'  {var}: "{placeholder_value(var)}"')
                       if not has_esphome:
                           lines.append("esphome:")
-                          lines.append('  name: "ci-placeholder"')
+                          lines.append(f'  name: "{device_slug}"')
                       lines.append("packages:")
                       lines.append(f"  target: !include {base}")
                       with open(target, "w", encoding="utf-8") as fh:
@@ -262,18 +273,83 @@ jobs:
                       check=False,
                   )
                   if result.returncode != 0:
-                      sys.exit(result.returncode)
+                      failed = True
+                      rows.append((cfg, "❌ Fail", "⏭️ Skipped", "—", "—", "—"))
+                      continue
 
-                  if cfg in changed_configs:
-                      print(f"Compiling {cfg}...", flush=True)
-                      compile_res = subprocess.run(
-                          ["esphome", "compile", target],
-                          check=False,
-                      )
-                      if compile_res.returncode != 0:
-                          sys.exit(compile_res.returncode)
+                  if cfg not in changed_configs:
+                      rows.append((cfg, "✅ Pass", "⏭️ Unchanged", "—", "—", "—"))
+                      continue
+
+                  print(f"Compiling {cfg}...", flush=True)
+                  compile_res = subprocess.run(
+                      ["esphome", "compile", target],
+                      stdout=subprocess.PIPE,
+                      stderr=subprocess.STDOUT,
+                      text=True,
+                      check=False,
+                  )
+                  print(compile_res.stdout, end="", flush=True)
+                  clean_out = ansi_re.sub("", compile_res.stdout)
+
+                  if compile_res.returncode != 0:
+                      failed = True
+                      rows.append((cfg, "✅ Pass", "❌ Fail", "—", "—", "—"))
+                      continue
+
+                  ram_str = "—"
+                  flash_str = "—"
+                  ota_str = "—"
+
+                  ram_m = ram_re.search(clean_out)
+                  if ram_m:
+                      ram_str = f"`{ram_m.group(1)}%` ({int(ram_m.group(2)):,} / {int(ram_m.group(3)):,} B)"
+
+                  flash_m = flash_re.search(clean_out)
+                  if flash_m:
+                      flash_str = f"`{flash_m.group(1)}%` ({int(flash_m.group(2)):,} / {int(flash_m.group(3)):,} B)"
+
+                  bin_candidates = glob.glob(
+                      os.path.join(cfg_dir, ".esphome", "build", "*", ".pioenvs", "*", "firmware.bin")
+                  )
+                  if bin_candidates:
+                      latest_bin = max(bin_candidates, key=os.path.getmtime)
+                      with open(latest_bin, "rb") as bfh:
+                          gz_bytes = len(gzip.compress(bfh.read(), compresslevel=9))
+                      ota_str = f"`{gz_bytes / 1024:.1f} KB`"
+
+                  rows.append((cfg, "✅ Pass", "✅ Pass", ram_str, flash_str, ota_str))
           finally:
               for path in temp_files:
                   if os.path.exists(path):
                       os.remove(path)
+
+              md_lines = [
+                  "### ESPHome Validation & Compile Summary",
+                  "",
+                  "| Config | Validate | Compile | RAM | Flash | Gzip OTA |",
+                  "| --- | --- | --- | --- | --- | --- |",
+              ]
+              for cfg, val_s, cmp_s, ram_s, fl_s, ota_s in rows:
+                  md_lines.append(f"| `{cfg}` | {val_s} | {cmp_s} | {ram_s} | {fl_s} | {ota_s} |")
+              md = "\n".join(md_lines) + "\n"
+
+              with open(summary_path, "w", encoding="utf-8") as sfh:
+                  sfh.write(md)
+
+              step_summary = os.environ.get("GITHUB_STEP_SUMMARY")
+              if step_summary:
+                  with open(step_summary, "a", encoding="utf-8") as gfh:
+                      gfh.write(md)
+
+          if failed:
+              sys.exit(1)
           PY
+
+      - name: Post ESPHome Compile Summary PR Comment
+        if: ${{ always() && github.event_name == 'pull_request' }}
+        continue-on-error: true
+        uses: mshick/add-pr-comment@ec328af66588ab8f77cdeb2c264f14aba45bbf59 # v3.12
+        with:
+          message-id: "esphome-compile-summary"
+          message-path: /tmp/esphome-summary.md
