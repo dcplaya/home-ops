@@ -150,6 +150,7 @@ spec:
                   mkdir -p /home/coder/.config/sops/age
                   install -m 600 /var/run/secrets/theia/age.agekey /home/coder/.config/sops/age/keys.txt
                 fi
+                mkdir -p /home/coder/GitProjects/home-ops
             env:
               HOME: "/home/coder"
 
@@ -160,7 +161,7 @@ spec:
               tag: "1.77.0@sha256:b6322ffbd98d199a116b2cb9d50a2f4f9321823413800042ebf09e92b8305bc0"
               pullPolicy: IfNotPresent
             args:
-              - /home/coder
+              - /home/coder/GitProjects/home-ops
               - --hostname=0.0.0.0
             env:
               TZ: America/Los_Angeles
