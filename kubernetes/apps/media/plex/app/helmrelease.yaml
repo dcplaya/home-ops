@@ -27,16 +27,10 @@ spec:
               TZ: America/Los_Angeles
               # PUID: "1000"
               # PGID: "100"
-              ADVERTISE_IP: "https://plex.elcarpenter.com:443,https://plex.elcarpenter.com,https://${LB_PLEX}:32400"
-              PLEX_NO_AUTH_NETWORKS: 10.0.0.0/8
-              # PLEX_PREFERENCE_1: "FriendlyName=plex-kubernetes"
-              # PLEX_PREFERENCE_2: "EnableIPv6=0"
-              # PLEX_PREFERENCE_3: "logDebug=0"
-              # PLEX_PREFERENCE_4: "DisableTLSv1_0=1"
-              # PLEX_PREFERENCE_5: "LanNetworksBandwidth=xxx.xxx.xxx.0/18\,xxx.xxx.xxx.0/24\,xxx.xxx.xxx.0/24"
-              # PLEX_PREFERENCE_6: "TranscoderQuality=2"
-              # PLEX_PREFERENCE_7: "TreatWanIpAsLocal=0"
-              # PLEX_PREFERENCE_8: "TranscoderH264BackgroundPreset=fast"
+              ADVERTISE_IP: "https://plex.elcarpenter.com:443,https://plex.elcarpenter.com,https://10.200.2.147:32400"
+              PLEX_NO_AUTH_NETWORKS: "10.0.0.0/8,fd00::/8"
+              PLEX_PREFERENCE_1: "EnableIPv6=1"
+              PLEX_PREFERENCE_2: "LanNetworksBandwidth=10.0.0.0/8,172.18.0.0/16,192.168.0.0/16,fd00::/8,2601:642:4e00:2a60::/60"
             probes:
               liveness: &probes
                 enabled: true
