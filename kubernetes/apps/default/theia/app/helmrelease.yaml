@@ -157,6 +157,35 @@ spec:
                   mkdir -p /home/coder/.config/sops/age
                   install -m 600 /var/run/secrets/theia/age.agekey /home/coder/.config/sops/age/keys.txt
                 fi
+
+                # 7. Ensure in-cluster kubeconfig exists (gives k9s/kubectl an active context using the rotating SA token)
+                if [ ! -f "/home/coder/.kube/config" ]; then
+                  mkdir -p /home/coder/.kube
+                  cat <<'EOF' > /home/coder/.kube/config
+                apiVersion: v1
+                kind: Config
+                clusters:
+                - name: in-cluster
+                  cluster:
+                    server: https://kubernetes.default.svc:443
+                    certificate-authority: /var/run/secrets/kubernetes.io/serviceaccount/ca.crt
+                users:
+                - name: theia
+                  user:
+                    tokenFile: /var/run/secrets/kubernetes.io/serviceaccount/token
+                contexts:
+                - name: in-cluster
+                  context:
+                    cluster: in-cluster
+                    user: theia
+                    namespace: default
+                current-context: in-cluster
+                EOF
+                  chmod 600 /home/coder/.kube/config
+                fi
+                if [ -d "/home/coder/GitProjects/home-ops" ] && [ ! -e "/home/coder/GitProjects/home-ops/kubeconfig" ]; then
+                  ln -sf /home/coder/.kube/config /home/coder/GitProjects/home-ops/kubeconfig
+                fi
             env:
               HOME: "/home/coder"
 
