@@ -5,23 +5,26 @@
 #   - Runtime-configurable Direct Device-to-Device (D2D) comms via
 #     UDP broadcast and/or ESP-NOW (configurable in HA & Web UI)
 #   - Modes: Disabled, 3-Way Primary, 3-Way Remote, Synced Peer
+#   - 2x broadcast burst + dedup, 60s Primary heartbeat, keyed FNV-1a
+#     integrity tag, and Web UI/HA diagnostic sensors
 # ##################################################################
 #
-# D2D Binary Packet Protocol (12 bytes fixed, v1):
-#   [0..1]  Magic: 0x4D, 0x4A ("MJ")
-#   [2]     Version: 0x01
-#   [3]     Group ID: 1..255
-#   [4..7]  Sender ID: last 4 bytes of sender MAC address
-#   [8]     Sequence: rolling 0..255 (deduplicates UDP + ESP-NOW)
-#   [9]     Msg Type:
-#             1 = CMD_TOGGLE     (Remote -> Primary: toggle dimmer)
-#             2 = CMD_DIM_STEP   (Remote -> Primary: arg0 = signed int8 % step)
-#             3 = CMD_SET_STATE  (Remote -> Primary / Peer <-> Peer: arg0 = on/off, arg1 = 0..100%)
-#             4 = STATE_SYNC     (Primary -> Remote: arg0 = on/off, arg1 = 0..100% LEDs only)
-#             5 = STATE_REQ      (Remote/Peer -> Group: request current state)
-#             6 = BUTTON_EVENT   (Reserved for future modes: arg0 = button, arg1 = action)
-#   [10]    Arg 0
-#   [11]    Arg 1
+# D2D Binary Packet Protocol (14 bytes fixed, v1):
+#   [0..1]   Magic: 0x4D, 0x4A ("MJ")
+#   [2]      Version: 0x01
+#   [3]      Group ID: 1..255
+#   [4..7]   Sender ID: last 4 bytes of sender MAC address
+#   [8]      Sequence: rolling 0..255 (deduplicates bursts & UDP+ESP-NOW)
+#   [9]      Msg Type:
+#              1 = CMD_TOGGLE     (Remote -> Primary: toggle dimmer)
+#              2 = CMD_DIM_STEP   (Remote -> Primary: arg0 = signed int8 % step)
+#              3 = CMD_SET_STATE  (Remote -> Primary / Peer <-> Peer: arg0 = on/off, arg1 = 0..100%)
+#              4 = STATE_SYNC     (Primary -> Remote: arg0 = on/off, arg1 = 0..100% LEDs only)
+#              5 = STATE_REQ      (Remote/Peer -> Group: request current state)
+#              6 = BUTTON_EVENT   (Reserved for future modes: arg0 = button, arg1 = action)
+#   [10]     Arg 0
+#   [11]     Arg 1
+#   [12..13] Tag: 16-bit folded FNV-1a over bytes [0..11] + D2D Shared PIN
 # ##################################################################
 
 esp8266:
@@ -97,11 +100,15 @@ wifi:
   on_connect:
     then:
       - delay: 1s
+      - component.update: wifi_channel
       - script.execute: d2d_sync_on_ready
 
 captive_portal:
 
+# Disable hardware UART logging: GPIO1 = Down Button (TX), GPIO3 = LED5 (RX).
+# Wi-Fi / API / Web UI logging remains active.
 logger:
+  baud_rate: 0
 
 ota:
   - platform: esphome
@@ -120,6 +127,9 @@ web_server:
     - id: group_config
       name: "Device Configuration"
       sorting_weight: 30
+    - id: group_diag
+      name: "Diagnostics"
+      sorting_weight: 40
 
 # Direct Device-to-Device Transports (runtime-selectable via Web UI / HA)
 udp:
@@ -130,9 +140,10 @@ udp:
     on_receive:
       then:
         - lambda: |-
-            if (data.size() == 12 && data[0] == 0x4D && data[1] == 0x4A && data[2] == 0x01) {
+            if (data.size() == 14 && data[0] == 0x4D && data[1] == 0x4A && data[2] == 0x01) {
               uint32_t sender = ((uint32_t)data[4] << 24) | ((uint32_t)data[5] << 16) | ((uint32_t)data[6] << 8) | data[7];
-              id(d2d_handle_packet).execute(1, data[3], (int32_t)sender, data[8], data[9], data[10], data[11]);
+              uint16_t rx_tag = ((uint16_t)data[12] << 8) | data[13];
+              id(d2d_handle_packet).execute(1, data[3], (int32_t)sender, data[8], data[9], data[10], data[11], rx_tag);
             }
 
 espnow:
@@ -141,9 +152,10 @@ espnow:
   enable_on_boot: true
   on_receive:
     - lambda: |-
-        if (size == 12 && data[0] == 0x4D && data[1] == 0x4A && data[2] == 0x01) {
+        if (size == 14 && data[0] == 0x4D && data[1] == 0x4A && data[2] == 0x01) {
           uint32_t sender = ((uint32_t)data[4] << 24) | ((uint32_t)data[5] << 16) | ((uint32_t)data[6] << 8) | data[7];
-          id(d2d_handle_packet).execute(2, data[3], (int32_t)sender, data[8], data[9], data[10], data[11]);
+          uint16_t rx_tag = ((uint16_t)data[12] << 8) | data[13];
+          id(d2d_handle_packet).execute(2, data[3], (int32_t)sender, data[8], data[9], data[10], data[11], rx_tag);
         }
 
 api:
@@ -225,7 +237,18 @@ select:
             condition:
               - lambda: "return id(d2d_boot_ready);"
             then:
-              - script.execute: update_indicator_leds
+              - if:
+                  condition:
+                    - lambda: "return id(d2d_mode).active_index().value_or(0) == 2;"
+                  then:
+                    - lambda: |-
+                        // Entering 3-Way Remote: ensure unused local relay is off and clear stale LEDs
+                        id(d2d_applying_remote) = true;
+                        id(dimmer).turn_off().perform();
+                        id(d2d_applying_remote) = false;
+                        id(set_indicator_leds).execute(false, 0.0f);
+                  else:
+                    - script.execute: update_indicator_leds
               - script.execute: d2d_sync_on_ready
 
   - platform: template
@@ -242,6 +265,13 @@ select:
     web_server:
       sorting_group_id: group_d2d
       sorting_weight: 20
+    on_value:
+      then:
+        - if:
+            condition:
+              - lambda: "return id(d2d_boot_ready);"
+            then:
+              - script.execute: d2d_sync_on_ready
 
   - platform: template
     name: "D2D Trigger"
@@ -256,6 +286,13 @@ select:
     web_server:
       sorting_group_id: group_d2d
       sorting_weight: 30
+    on_value:
+      then:
+        - if:
+            condition:
+              - lambda: "return id(d2d_boot_ready);"
+            then:
+              - script.execute: d2d_sync_on_ready
 
 number:
   - platform: template
@@ -272,6 +309,28 @@ number:
     web_server:
       sorting_group_id: group_d2d
       sorting_weight: 40
+    on_value:
+      then:
+        - if:
+            condition:
+              - lambda: "return id(d2d_boot_ready);"
+            then:
+              - script.execute: d2d_sync_on_ready
+
+  - platform: template
+    name: "D2D Shared PIN"
+    id: d2d_pin
+    optimistic: true
+    restore_value: true
+    mode: box
+    min_value: 0
+    max_value: 65535
+    step: 1
+    initial_value: 0
+    entity_category: config
+    web_server:
+      sorting_group_id: group_d2d
+      sorting_weight: 45
     on_value:
       then:
         - if:
@@ -337,6 +396,40 @@ switch:
       - light.turn_on:
           id: dimmer
           brightness: 1.0
+
+sensor:
+  - platform: template
+    name: "Wi-Fi Channel"
+    id: wifi_channel
+    icon: "mdi:wifi-marker"
+    accuracy_decimals: 0
+    update_interval: 60s
+    entity_category: diagnostic
+    web_server:
+      sorting_group_id: group_diag
+      sorting_weight: 10
+    lambda: |-
+      return WiFi.channel();
+
+text_sensor:
+  - platform: template
+    name: "D2D Last Activity"
+    id: d2d_last_activity
+    icon: "mdi:swap-horizontal"
+    entity_category: diagnostic
+    web_server:
+      sorting_group_id: group_diag
+      sorting_weight: 20
+
+interval:
+  - interval: 60s
+    then:
+      # Self-healing periodic LED state sync from 3-Way Primary to Remotes
+      - if:
+          condition:
+            - lambda: "return id(d2d_boot_ready) && id(d2d_mode).active_index().value_or(0) == 1;"
+          then:
+            - script.execute: d2d_broadcast_state
 
 script:
   - id: set_indicator_leds
@@ -434,36 +527,8 @@ script:
             }
           }
 
-  - id: d2d_send_packet
-    mode: queued
-    max_runs: 6
-    parameters:
-      msg_type: int
-      arg0: int
-      arg1: int
+  - id: d2d_transmit_once
     then:
-      - lambda: |-
-          size_t mode = id(d2d_mode).active_index().value_or(0);
-          size_t trigger = id(d2d_trigger).active_index().value_or(0);
-          bool d2d_active = (mode != 0) && (trigger == 0 || !id(ha_is_connected).state);
-          if (!d2d_active) {
-            id(d2d_tx_buf).clear();
-            return;
-          }
-          uint8_t mac[6];
-          get_mac_address_raw(mac);
-          id(d2d_tx_seq) = (uint8_t)(id(d2d_tx_seq) + 1);
-          uint8_t group_id = (uint8_t)clamp((int)roundf(id(d2d_group_id).state), 1, 255);
-          id(d2d_tx_buf) = {
-            0x4D, 0x4A, 0x01,
-            group_id,
-            mac[2], mac[3], mac[4], mac[5],
-            id(d2d_tx_seq),
-            (uint8_t)(msg_type & 0xFF),
-            (uint8_t)(arg0 & 0xFF),
-            (uint8_t)(arg1 & 0xFF)
-          };
-          ESP_LOGD("d2d", "TX grp=%u seq=%u type=%d a0=%d a1=%d", group_id, id(d2d_tx_seq), msg_type, arg0, arg1);
       - if:
           condition:
             and:
@@ -484,6 +549,70 @@ script:
             - espnow.broadcast:
                 wait_for_sent: false
                 data: !lambda "return id(d2d_tx_buf);"
+
+  - id: d2d_send_packet
+    mode: queued
+    max_runs: 6
+    parameters:
+      msg_type: int
+      arg0: int
+      arg1: int
+    then:
+      - lambda: |-
+          size_t mode = id(d2d_mode).active_index().value_or(0);
+          size_t trigger = id(d2d_trigger).active_index().value_or(0);
+          bool d2d_active = (mode != 0) && (trigger == 0 || !id(ha_is_connected).state);
+          if (!d2d_active) {
+            id(d2d_tx_buf).clear();
+            return;
+          }
+          uint8_t mac[6];
+          get_mac_address_raw(mac);
+          id(d2d_tx_seq) = (uint8_t)(id(d2d_tx_seq) + 1);
+          uint8_t group_id = (uint8_t)clamp((int)roundf(id(d2d_group_id).state), 1, 255);
+          uint8_t frame[12] = {
+            0x4D, 0x4A, 0x01,
+            group_id,
+            mac[2], mac[3], mac[4], mac[5],
+            id(d2d_tx_seq),
+            (uint8_t)(msg_type & 0xFF),
+            (uint8_t)(arg0 & 0xFF),
+            (uint8_t)(arg1 & 0xFF)
+          };
+          // 16-bit folded FNV-1a integrity/authentication tag keyed with D2D Shared PIN
+          uint16_t pin = (uint16_t)clamp((int)roundf(id(d2d_pin).state), 0, 65535);
+          uint32_t h = 2166136261u;
+          for (int i = 0; i < 12; i++) {
+            h ^= frame[i];
+            h *= 16777619u;
+          }
+          h ^= (uint8_t)(pin >> 8);
+          h *= 16777619u;
+          h ^= (uint8_t)(pin & 0xFF);
+          h *= 16777619u;
+          uint16_t tag = (uint16_t)((h >> 16) ^ (h & 0xFFFF));
+
+          id(d2d_tx_buf).assign(frame, frame + 12);
+          id(d2d_tx_buf).push_back((uint8_t)(tag >> 8));
+          id(d2d_tx_buf).push_back((uint8_t)(tag & 0xFF));
+
+          const char *tname = (msg_type == 1) ? "TOGGLE" :
+                              (msg_type == 2) ? "STEP" :
+                              (msg_type == 3) ? "SET" :
+                              (msg_type == 4) ? "SYNC" :
+                              (msg_type == 5) ? "REQ" : "EVT";
+          char status[40];
+          snprintf(status, sizeof(status), "TX grp=%u %s (%d,%d)", group_id, tname, arg0, arg1);
+          id(d2d_last_activity).publish_state(status);
+          ESP_LOGD("d2d", "TX grp=%u seq=%u type=%d a0=%d a1=%d tag=%04X", group_id, id(d2d_tx_seq), msg_type, arg0, arg1, tag);
+      - if:
+          condition:
+            - lambda: "return !id(d2d_tx_buf).empty();"
+          then:
+            # 2x burst with identical seq improves broadcast reliability; receivers deduplicate on (sender, seq)
+            - script.execute: d2d_transmit_once
+            - delay: 25ms
+            - script.execute: d2d_transmit_once
 
   - id: d2d_broadcast_state
     then:
@@ -524,6 +653,7 @@ script:
       msg_type: int
       arg0: int
       arg1: int
+      rx_tag: int
     then:
       - lambda: |-
           size_t mode = id(d2d_mode).active_index().value_or(0);
@@ -550,7 +680,37 @@ script:
           uint32_t src_id = (uint32_t)sender_id;
           if (src_id == my_id) return;
 
-          // Deduplicate packets (e.g., when both UDP + ESP-NOW are active)
+          // Verify 16-bit keyed FNV-1a integrity/authentication tag
+          uint8_t frame[12] = {
+            0x4D, 0x4A, 0x01,
+            (uint8_t)(group_id & 0xFF),
+            (uint8_t)((src_id >> 24) & 0xFF),
+            (uint8_t)((src_id >> 16) & 0xFF),
+            (uint8_t)((src_id >> 8) & 0xFF),
+            (uint8_t)(src_id & 0xFF),
+            (uint8_t)(seq & 0xFF),
+            (uint8_t)(msg_type & 0xFF),
+            (uint8_t)(arg0 & 0xFF),
+            (uint8_t)(arg1 & 0xFF)
+          };
+          uint16_t pin = (uint16_t)clamp((int)roundf(id(d2d_pin).state), 0, 65535);
+          uint32_t h = 2166136261u;
+          for (int i = 0; i < 12; i++) {
+            h ^= frame[i];
+            h *= 16777619u;
+          }
+          h ^= (uint8_t)(pin >> 8);
+          h *= 16777619u;
+          h ^= (uint8_t)(pin & 0xFF);
+          h *= 16777619u;
+          uint16_t expected_tag = (uint16_t)((h >> 16) ^ (h & 0xFFFF));
+          if ((uint16_t)(rx_tag & 0xFFFF) != expected_tag) {
+            ESP_LOGW("d2d", "Dropped packet from %08X: PIN/tag mismatch", src_id);
+            id(d2d_last_activity).publish_state("RX DROPPED (PIN mismatch)");
+            return;
+          }
+
+          // Deduplicate packets (burst repeats & UDP + ESP-NOW)
           uint32_t now = millis();
           uint8_t seq_u8 = (uint8_t)(seq & 0xFF);
           for (int i = 0; i < 4; i++) {
@@ -566,8 +726,17 @@ script:
           id(d2d_dedup_time)[idx] = now;
           id(d2d_dedup_idx) = (uint8_t)((idx + 1) % 4);
 
+          const char *tr_name = (transport == 1) ? "UDP" : "ESPNOW";
+          const char *tname = (msg_type == 1) ? "TOGGLE" :
+                              (msg_type == 2) ? "STEP" :
+                              (msg_type == 3) ? "SET" :
+                              (msg_type == 4) ? "SYNC" :
+                              (msg_type == 5) ? "REQ" : "EVT";
+          char status[44];
+          snprintf(status, sizeof(status), "RX %s grp=%d %s (%d,%d)", tr_name, group_id, tname, arg0, arg1);
+          id(d2d_last_activity).publish_state(status);
           ESP_LOGD("d2d", "RX[%s] grp=%d src=%08X seq=%u type=%d a0=%d a1=%d",
-                   transport == 1 ? "UDP" : "ESPNOW", group_id, src_id, seq_u8, msg_type, arg0, arg1);
+                   tr_name, group_id, src_id, seq_u8, msg_type, arg0, arg1);
 
           // ---- Mode 1: 3-Way Primary (owns physical load) ----
           if (mode == 1) {
