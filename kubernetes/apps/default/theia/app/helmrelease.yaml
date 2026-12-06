@@ -108,6 +108,7 @@ spec:
                 yq aqua:mikefarah/yq
                 gh aqua:cli/cli
                 rg aqua:BurntSushi/ripgrep
+                opencode aqua:anomalyco/opencode
                 EOF
                 if [ -n "$missing" ]; then
                   echo "Installing tools via mise:$missing"
