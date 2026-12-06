@@ -269,6 +269,87 @@ def scan_for_secrets(subdir_root: Path) -> List[str]:
     return findings
 
 
+def scan_staged_blobs(staged_paths: List[str]) -> List[str]:
+    """Scan the exact staged Git blobs (and filenames) before committing to a public repo."""
+    findings: List[str] = []
+    for git_path in staged_paths:
+        if not git_path.startswith(f"{SUBDIR}/"):
+            findings.append(f"{git_path} [outside_allow_list]")
+            continue
+        rel = Path(git_path[len(SUBDIR) + 1 :])
+        if is_path_denied(rel):
+            findings.append(f"{rel.as_posix()} [denied_filename]")
+            continue
+        # Skip deleted files (no blob in index)
+        blob_res = run_git(["show", f":{git_path}"])
+        if blob_res.returncode != 0:
+            continue
+        for lineno, line in enumerate(blob_res.stdout.splitlines(), 1):
+            stripped = line.strip()
+            if not stripped or stripped.startswith("#"):
+                continue
+            for rule_name, pat in SECRET_CONTENT_PATTERNS:
+                if pat.search(line):
+                    findings.append(f"{rel.as_posix()}:{lineno} [{rule_name}]")
+                    break
+    return findings
+
+
+def parse_porcelain_changes() -> Tuple[List[str], List[str], List[str], List[str]]:
+    """
+    Returns (all_lines, staged_rel_paths, unstaged_rel_paths, picker_options).
+    Paths in staged/unstaged/picker omit the leading '<SUBDIR>/' prefix for readability.
+    """
+    res = run_git(["status", "--porcelain", "-uall", "--", SUBDIR])
+    all_lines: List[str] = []
+    staged: List[str] = []
+    unstaged: List[str] = []
+    prefix = f"{SUBDIR}/"
+
+    if res.returncode == 0:
+        for raw in res.stdout.splitlines():
+            if len(raw) < 4:
+                continue
+            x, y = raw[0], raw[1]
+            path_part = raw[3:].strip()
+            if " -> " in path_part:
+                path_part = path_part.split(" -> ", 1)[1].strip()
+            path_part = path_part.strip('"')
+            all_lines.append(raw.rstrip())
+            rel = path_part[len(prefix) :] if path_part.startswith(prefix) else path_part
+            if x not in (" ", "?"):
+                staged.append(rel)
+            if y != " " or x == "?":
+                unstaged.append(rel)
+
+    staged_set = set(staged)
+    all_rel = sorted(set(staged) | set(unstaged))
+
+    # Build folder shortcuts when a folder has 2+ changed files
+    folder_counts: Dict[str, int] = {}
+    for p in all_rel:
+        if "/" in p:
+            top = p.split("/", 1)[0]
+            folder_counts[top] = folder_counts.get(top, 0) + 1
+
+    picker_options: List[str] = []
+    for folder, cnt in sorted(folder_counts.items()):
+        if cnt >= 2:
+            folder_files = [p for p in all_rel if p.startswith(f"{folder}/")]
+            all_staged = all(p in staged_set for p in folder_files)
+            mark = "[x]" if all_staged else "[ ]"
+            picker_options.append(f"{mark} DIR: {folder}/ ({cnt})")
+
+    for p in all_rel[:120]:
+        mark = "[x]" if p in staged_set else "[ ]"
+        picker_options.append(f"{mark} {p}")
+
+    if not picker_options:
+        picker_options = ["(no changed files)"]
+
+    return all_lines, sorted(set(staged)), sorted(set(unstaged)), picker_options
+
+
 def validate_branch_name(name: str) -> Optional[str]:
     if not name:
         return "Branch name cannot be empty."
@@ -323,6 +404,11 @@ def get_status_snapshot(action: str, ok: bool, last_output: str) -> Dict:
             "behind": 0,
             "changed_count": 0,
             "changed_files": [],
+            "staged_count": 0,
+            "staged_files": [],
+            "unstaged_count": 0,
+            "unstaged_files": [],
+            "file_picker_options": ["(no changed files)"],
             "diff_stat": "",
             "recent_commits": [],
             "stash_count": 0,
@@ -377,16 +463,13 @@ def get_status_snapshot(action: str, ok: bool, last_output: str) -> Dict:
         if len(parts) == 2 and parts[0].isdigit() and parts[1].isdigit():
             behind, ahead = int(parts[0]), int(parts[1])
 
-    # Changed files scoped to SUBDIR (-uall expands untracked folders so you see every file!)
-    st_res = run_git(["status", "--porcelain", "-uall", "--", SUBDIR])
-    changed_files: List[str] = []
-    if st_res.returncode == 0:
-        for line in st_res.stdout.splitlines():
-            if line.strip():
-                changed_files.append(line.rstrip())
+    # Changed / staged / unstaged files scoped to SUBDIR
+    changed_files, staged_files, unstaged_files, file_picker_options = parse_porcelain_changes()
 
-    # Diff stat scoped to SUBDIR
-    ds_res = run_git(["diff", "--stat", "--", SUBDIR])
+    # Diff stat scoped to SUBDIR (combine staged + unstaged summary)
+    ds_res = run_git(["diff", "--stat", "HEAD", "--", SUBDIR])
+    if ds_res.returncode != 0:
+        ds_res = run_git(["diff", "--stat", "--", SUBDIR])
     diff_stat = ds_res.stdout.strip()[:1800] if ds_res.returncode == 0 else ""
 
     # Recent commits touching SUBDIR (fallback to branch commits if SUBDIR has none yet)
@@ -431,7 +514,12 @@ def get_status_snapshot(action: str, ok: bool, last_output: str) -> Dict:
         "ahead": ahead,
         "behind": behind,
         "changed_count": len(changed_files),
-        "changed_files": changed_files[:40],
+        "changed_files": changed_files[:120],
+        "staged_count": len(staged_files),
+        "staged_files": staged_files[:120],
+        "unstaged_count": len(unstaged_files),
+        "unstaged_files": unstaged_files[:120],
+        "file_picker_options": file_picker_options[:140],
         "diff_stat": diff_stat,
         "recent_commits": recent_commits,
         "stash_count": stash_count,
@@ -666,6 +754,58 @@ def handle_create_branch(new_branch: str) -> Dict:
     )
 
 
+def handle_stage_all() -> Dict:
+    sync_config_to_repo(include_dashboards=True)
+    res = run_git(["add", "-A", "--", SUBDIR])
+    if res.returncode != 0:
+        return get_status_snapshot("stage_all", False, f"git add failed:\n{(res.stderr or res.stdout).strip()}")
+    _, staged, _, _ = parse_porcelain_changes()
+    return get_status_snapshot("stage_all", True, f"Selected (staged) all {len(staged)} changed file(s).")
+
+
+def handle_unstage_all() -> Dict:
+    sync_config_to_repo(include_dashboards=True)
+    run_git(["reset", "HEAD", "--", SUBDIR])
+    return get_status_snapshot("unstage_all", True, "Cleared all staged file selections.")
+
+
+def handle_toggle_stage(selection: str) -> Dict:
+    sync_config_to_repo(include_dashboards=True)
+    raw = selection.strip()
+    if not raw or raw == "(no changed files)":
+        return get_status_snapshot("toggle_stage", False, "No file selected in picker.")
+
+    is_currently_staged = raw.startswith("[x]")
+    cleaned = re.sub(r"^\[[x ]\]\s*", "", raw).strip()
+
+    is_dir_entry = False
+    if cleaned.startswith("DIR:"):
+        is_dir_entry = True
+        cleaned = cleaned[len("DIR:") :].strip()
+        cleaned = re.sub(r"\s*\(\d+\)\s*$", "", cleaned).strip().rstrip("/")
+
+    rel_path = Path(cleaned)
+    if ".." in rel_path.parts or rel_path.is_absolute() or not cleaned:
+        return get_status_snapshot("toggle_stage", False, f"Invalid file path: '{cleaned}'.")
+    if is_path_denied(rel_path):
+        return get_status_snapshot("toggle_stage", False, f"Blocked denied path: '{cleaned}'.")
+
+    git_target = f"{SUBDIR}/{rel_path.as_posix()}"
+    if is_currently_staged:
+        res = run_git(["reset", "HEAD", "--", git_target])
+        verb = "Unstaged"
+    else:
+        res = run_git(["add", "-A", "--", git_target])
+        verb = "Staged"
+
+    if res.returncode != 0:
+        return get_status_snapshot(
+            "toggle_stage", False, f"Failed to update selection for '{cleaned}':\n{(res.stderr or res.stdout).strip()}"
+        )
+    label = f"folder '{cleaned}/'" if is_dir_entry else f"'{cleaned}'"
+    return get_status_snapshot("toggle_stage", True, f"{verb} {label}.")
+
+
 def handle_commit_push(message: str, allow_main: bool) -> Dict:
     cur_branch = run_git(["rev-parse", "--abbrev-ref", "HEAD"]).stdout.strip()
     if cur_branch in PROTECTED_BRANCHES and not allow_main:
@@ -676,51 +816,24 @@ def handle_commit_push(message: str, allow_main: bool) -> Dict:
             f"Create/switch to a feature branch OR toggle 'Allow Direct Push to main' ON.",
         )
 
-    repo_subdir = REPO_DIR / SUBDIR
     sync_config_to_repo(include_dashboards=True)
 
-    # 1. Pre-flight secret scan on every file in SUBDIR
-    findings = scan_for_secrets(repo_subdir)
-    if findings:
-        run_git(["reset", "HEAD", "--", SUBDIR])
-        listed = "\n  - ".join(findings[:15])
-        return get_status_snapshot(
-            "commit_push",
-            False,
-            f"BLOCKED BY SECRET SCANNER! Refused commit to public repo:\n  - {listed}\n"
-            f"Move secrets to secrets.yaml (!secret ...) before committing.",
-        )
-
-    # 2. Check changes strictly inside SUBDIR
-    changes = [
-        l.rstrip()
-        for l in run_git(["status", "--porcelain", "-uall", "--", SUBDIR]).stdout.splitlines()
-        if l.strip()
-    ]
+    # Check explicitly staged (selected) files
+    staged_res = run_git(["diff", "--cached", "--name-only", "--", SUBDIR])
+    staged = [f.strip() for f in staged_res.stdout.splitlines() if f.strip()] if staged_res.returncode == 0 else []
 
     commit_note = ""
-    if changes:
-        add_res = run_git(["add", "-A", "--", SUBDIR])
-        if add_res.returncode != 0:
-            return get_status_snapshot("commit_push", False, f"git add failed: {add_res.stderr}")
-
-        # Verify every staged file is strictly under SUBDIR and not denied
-        staged = [
-            f.strip()
-            for f in run_git(["diff", "--cached", "--name-only"]).stdout.splitlines()
-            if f.strip()
-        ]
-        bad_staged = [
-            f
-            for f in staged
-            if not f.startswith(f"{SUBDIR}/") or is_path_denied(Path(f[len(SUBDIR) + 1 :]))
-        ]
-        if bad_staged:
-            run_git(["reset", "HEAD"])
+    if staged:
+        # Pre-flight secret scan on the EXACT staged blobs
+        findings = scan_staged_blobs(staged)
+        if findings:
+            run_git(["reset", "HEAD", "--", SUBDIR])
+            listed = "\n  - ".join(findings[:15])
             return get_status_snapshot(
                 "commit_push",
                 False,
-                f"BLOCKED: Unexpected files outside allow-list staged: {', '.join(bad_staged)}",
+                f"BLOCKED BY SECRET SCANNER! Refused commit to public repo:\n  - {listed}\n"
+                f"Unstaged all files. Move secrets to secrets.yaml (!secret ...) before committing.",
             )
 
         clean_msg = message.strip()
@@ -734,12 +847,24 @@ def handle_commit_push(message: str, allow_main: bool) -> Dict:
                 False,
                 f"git commit failed:\n{(cm_res.stderr or cm_res.stdout).strip()}",
             )
-        commit_note = f"Committed {len(staged)} file(s): \"{clean_msg}\".\n"
+        commit_note = f"Committed {len(staged)} selected file(s): \"{clean_msg}\".\n"
     else:
-        # Check if there are unpushed commits
+        # Check if there are already unpushed local commits
         ab_res = run_git(["rev-list", "--count", f"origin/{cur_branch}..HEAD"])
-        unpushed = int(ab_res.stdout.strip()) if ab_res.returncode == 0 and ab_res.stdout.strip().isdigit() else 1
+        unpushed = (
+            int(ab_res.stdout.strip())
+            if ab_res.returncode == 0 and ab_res.stdout.strip().isdigit()
+            else 0
+        )
         if unpushed == 0:
+            _, _, unstaged, _ = parse_porcelain_changes()
+            if unstaged:
+                return get_status_snapshot(
+                    "commit_push",
+                    False,
+                    f"No files selected to commit ({len(unstaged)} unstaged file(s) available). "
+                    f"Tap 'Select All' or pick individual files and tap 'Stage / Unstage' first.",
+                )
             return get_status_snapshot(
                 "commit_push", True, "Working tree clean and branch is already up to date with origin."
             )
@@ -852,6 +977,9 @@ def main() -> int:
             "checkout",
             "create_branch",
             "commit_push",
+            "stage_all",
+            "unstage_all",
+            "toggle_stage",
             "stash",
             "stash_pop",
             "discard",
@@ -861,6 +989,7 @@ def main() -> int:
     parser.add_argument("--branch", default="")
     parser.add_argument("--message", default="")
     parser.add_argument("--allow-main", default="false")
+    parser.add_argument("--file-path", default="")
     parser.add_argument("--author-name", default="")
     parser.add_argument("--author-email", default="")
     args = parser.parse_args()
@@ -869,6 +998,7 @@ def main() -> int:
     branch = urllib.parse.unquote_plus(args.branch).strip()
     message = urllib.parse.unquote_plus(args.message).strip()
     allow_main = args.allow_main.strip().lower() in ("true", "1", "yes", "on")
+    file_path = urllib.parse.unquote_plus(args.file_path).strip()
     author_name = urllib.parse.unquote_plus(args.author_name).strip()
     author_email = urllib.parse.unquote_plus(args.author_email).strip()
     if author_name:
@@ -901,6 +1031,12 @@ def main() -> int:
             result = handle_create_branch(branch)
         elif args.action == "commit_push":
             result = handle_commit_push(message, allow_main)
+        elif args.action == "stage_all":
+            result = handle_stage_all()
+        elif args.action == "unstage_all":
+            result = handle_unstage_all()
+        elif args.action == "toggle_stage":
+            result = handle_toggle_stage(file_path)
         elif args.action == "stash":
             result = handle_stash()
         elif args.action == "stash_pop":

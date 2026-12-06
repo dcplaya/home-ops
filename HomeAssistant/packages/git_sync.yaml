@@ -11,6 +11,12 @@ input_select:
     options:
       - main
 
+  ha_git_file_picker:
+    name: "Git File to Stage / Unstage"
+    icon: mdi:file-check-outline
+    options:
+      - "(no changed files)"
+
 input_text:
   ha_git_new_branch:
     name: "Git New Branch Name"
@@ -54,10 +60,38 @@ shell_command:
     --branch={{ branch | default('') | urlencode }}
     --message={{ message | default('') | urlencode }}
     --allow-main={{ allow_main | default('false') | urlencode }}
+    --file-path={{ file_path | default('') | urlencode }}
     --author-name={{ author_name | default('') | urlencode }}
     --author-email={{ author_email | default('') | urlencode }}
 
 template:
+  - trigger:
+      - trigger: event
+        event_type: ha_git_activity_updated
+    sensor:
+      - name: "HA Git Activity"
+        unique_id: ha_git_activity_sensor
+        icon: >-
+          {% set st = trigger.event.data.phase | default('idle') %}
+          {% if st == 'running' %}mdi:progress-clock
+          {% elif st == 'ok' %}mdi:check-circle-outline
+          {% elif st == 'error' %}mdi:alert-circle-outline
+          {% else %}mdi:sleep{% endif %}
+        state: "{{ trigger.event.data.label | default('Idle') }}"
+        attributes:
+          phase: "{{ trigger.event.data.phase | default('idle') }}"
+          running: "{{ trigger.event.data.phase == 'running' }}"
+          action: "{{ trigger.event.data.action | default('') }}"
+          summary: "{{ trigger.event.data.summary | default('') }}"
+          updated: "{{ trigger.event.data.updated | default('') }}"
+          log_entries: >-
+            {% set prev = this.attributes.log_entries if (this is defined and this.attributes is defined and this.attributes.log_entries is iterable and this.attributes.log_entries is not string) else [] %}
+            {% if trigger.event.data.log_line is defined and trigger.event.data.log_line %}
+              {{ ([trigger.event.data.log_line] + prev)[:15] }}
+            {% else %}
+              {{ prev }}
+            {% endif %}
+
   - trigger:
       - trigger: event
         event_type: ha_git_status_updated
@@ -81,6 +115,11 @@ template:
           behind: "{{ trigger.event.data.behind | default(0) | int(0) }}"
           changed_count: "{{ trigger.event.data.changed_count | default(0) | int(0) }}"
           changed_files: "{{ trigger.event.data.changed_files | default([]) }}"
+          staged_count: "{{ trigger.event.data.staged_count | default(0) | int(0) }}"
+          staged_files: "{{ trigger.event.data.staged_files | default([]) }}"
+          unstaged_count: "{{ trigger.event.data.unstaged_count | default(0) | int(0) }}"
+          unstaged_files: "{{ trigger.event.data.unstaged_files | default([]) }}"
+          file_picker_options: "{{ trigger.event.data.file_picker_options | default(['(no changed files)']) }}"
           diff_stat: "{{ trigger.event.data.diff_stat | default('') }}"
           recent_commits: "{{ trigger.event.data.recent_commits | default([]) }}"
           stash_count: "{{ trigger.event.data.stash_count | default(0) | int(0) }}"
@@ -109,8 +148,7 @@ template:
         unique_id: ha_git_local_changes_sensor
         icon: mdi:file-edit-outline
         state: >-
-          {{ state_attr('sensor.ha_git_status', 'changed_count') | default(0) }} files /
-          {{ state_attr('sensor.ha_git_status', 'stash_count') | default(0) }} stash
+          {{ state_attr('sensor.ha_git_status', 'staged_count') | default(0) }}/{{ state_attr('sensor.ha_git_status', 'changed_count') | default(0) }} staged ({{ state_attr('sensor.ha_git_status', 'stash_count') | default(0) }} stash)
 
 script:
   ha_git_run:
@@ -131,13 +169,24 @@ script:
       git_allow_main:
         description: "Allow direct push to main/master"
         default: false
+      git_file_path:
+        description: "File or folder option from ha_git_file_picker"
+        default: ""
     sequence:
+      - event: ha_git_activity_updated
+        event_data:
+          phase: running
+          label: "Running: {{ git_action }}..."
+          action: "{{ git_action }}"
+          summary: "Executing {{ git_action }}..."
+          updated: "{{ now().strftime('%H:%M:%S') }}"
       - action: shell_command.ha_git
         data:
           action: "{{ git_action }}"
           branch: "{{ git_branch | default('') }}"
           message: "{{ git_message | default('') }}"
           allow_main: "{{ 'true' if git_allow_main else 'false' }}"
+          file_path: "{{ git_file_path | default('') }}"
           author_name: "{{ states('input_text.ha_git_user_name') | default('') }}"
           author_email: "{{ states('input_text.ha_git_user_email') | default('') }}"
         response_variable: git_res
@@ -156,6 +205,11 @@ script:
                 'behind': 0,
                 'changed_count': 0,
                 'changed_files': [],
+                'staged_count': 0,
+                'staged_files': [],
+                'unstaged_count': 0,
+                'unstaged_files': [],
+                'file_picker_options': ['(no changed files)'],
                 'diff_stat': '',
                 'recent_commits': [],
                 'stash_count': 0,
@@ -167,6 +221,7 @@ script:
                 'last_output': 'Unexpected output (rc=' ~ (git_res.returncode | default(-1)) ~ '): ' ~ (git_res.stderr | default(raw) | truncate(1200))
               } }}
             {% endif %}
+          first_line: "{{ (parsed.last_output | default('')).splitlines()[0] | default(git_action) | truncate(120) }}"
       - event: ha_git_status_updated
         event_data:
           ok: "{{ parsed.ok }}"
@@ -177,6 +232,11 @@ script:
           behind: "{{ parsed.behind }}"
           changed_count: "{{ parsed.changed_count }}"
           changed_files: "{{ parsed.changed_files }}"
+          staged_count: "{{ parsed.staged_count | default(0) }}"
+          staged_files: "{{ parsed.staged_files | default([]) }}"
+          unstaged_count: "{{ parsed.unstaged_count | default(0) }}"
+          unstaged_files: "{{ parsed.unstaged_files | default([]) }}"
+          file_picker_options: "{{ parsed.file_picker_options | default(['(no changed files)']) }}"
           diff_stat: "{{ parsed.diff_stat }}"
           recent_commits: "{{ parsed.recent_commits }}"
           stash_count: "{{ parsed.stash_count }}"
@@ -187,6 +247,14 @@ script:
           last_action: "{{ parsed.last_action }}"
           last_output: "{{ parsed.last_output }}"
           last_updated: "{{ now().strftime('%Y-%m-%d %H:%M:%S') }}"
+      - event: ha_git_activity_updated
+        event_data:
+          phase: "{{ 'ok' if parsed.ok else 'error' }}"
+          label: "{{ ('OK: ' if parsed.ok else 'FAILED: ') ~ git_action }}"
+          action: "{{ git_action }}"
+          summary: "{{ first_line }}"
+          updated: "{{ now().strftime('%H:%M:%S') }}"
+          log_line: "[{{ now().strftime('%H:%M:%S') }}] {{ 'OK' if parsed.ok else 'ERR' }} {{ git_action }} — {{ first_line }}"
       - if:
           - condition: template
             value_template: "{{ parsed.branches is iterable and (parsed.branches | length) > 0 }}"
@@ -205,6 +273,15 @@ script:
                   entity_id: input_select.ha_git_target_branch
                 data:
                   option: "{{ parsed.branch }}"
+      - if:
+          - condition: template
+            value_template: "{{ parsed.file_picker_options is iterable and (parsed.file_picker_options | length) > 0 }}"
+        then:
+          - action: input_select.set_options
+            target:
+              entity_id: input_select.ha_git_file_picker
+            data:
+              options: "{{ parsed.file_picker_options }}"
       - if:
           - condition: template
             value_template: "{{ not parsed.ok }}"
@@ -271,6 +348,34 @@ script:
               entity_id: input_text.ha_git_new_branch
             data:
               value: ""
+
+  ha_git_stage_all:
+    alias: "Git Sync - Select All Changed Files"
+    icon: mdi:checkbox-multiple-marked-outline
+    mode: single
+    sequence:
+      - action: script.ha_git_run
+        data:
+          git_action: stage_all
+
+  ha_git_unstage_all:
+    alias: "Git Sync - Clear Selected Files"
+    icon: mdi:checkbox-multiple-blank-outline
+    mode: single
+    sequence:
+      - action: script.ha_git_run
+        data:
+          git_action: unstage_all
+
+  ha_git_toggle_file:
+    alias: "Git Sync - Stage or Unstage Selected File"
+    icon: mdi:file-check-outline
+    mode: single
+    sequence:
+      - action: script.ha_git_run
+        data:
+          git_action: toggle_stage
+          git_file_path: "{{ states('input_select.ha_git_file_picker') }}"
 
   ha_git_commit_and_push:
     alias: "Git Sync - Commit & Push"
