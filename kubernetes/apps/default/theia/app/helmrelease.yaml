@@ -102,6 +102,7 @@ spec:
                 done <<'EOF'
                 k9s aqua:derailed/k9s
                 kubectl aqua:kubernetes/kubectl
+                krew aqua:kubernetes-sigs/krew
                 helm aqua:helm/helm
                 helmfile aqua:helmfile/helmfile
                 kustomize aqua:kubernetes-sigs/kustomize
@@ -127,12 +128,14 @@ spec:
                   echo "All global mise tools already installed"
                 fi
                 ln -sf "$(/home/coder/.local/bin/mise which rg)" /home/coder/.local/bin/rg
+                ln -sf "$(/home/coder/.local/bin/mise which krew)" /home/coder/.local/bin/kubectl-krew
 
-                # 4. Ensure ~/.bashrc activates PATH, mise, and atuin, and ~/.profile sources ~/.bashrc (idempotent)
+                # 5. Ensure ~/.bashrc activates PATH, mise, krew, and atuin, and ~/.profile sources ~/.bashrc (idempotent)
                 BASHRC="/home/coder/.bashrc"
                 touch "$BASHRC"
                 grep -qF '/home/coder/.local/bin' "$BASHRC" || echo 'export PATH="/home/coder/.local/bin:$PATH"' >> "$BASHRC"
                 grep -qF 'mise activate bash' "$BASHRC" || echo 'eval "$(/home/coder/.local/bin/mise activate bash)"' >> "$BASHRC"
+                grep -qF '.krew/bin' "$BASHRC" || echo 'export PATH="${KREW_ROOT:-$HOME/.krew}/bin:$PATH"' >> "$BASHRC"
                 grep -qF 'atuin init bash' "$BASHRC" || echo 'if command -v atuin >/dev/null 2>&1; then eval "$(atuin init bash)"; fi' >> "$BASHRC"
                 PROFILE="/home/coder/.profile"
                 touch "$PROFILE"
@@ -153,6 +156,35 @@ spec:
                 if [ -f "/var/run/secrets/theia/age.agekey" ]; then
                   mkdir -p /home/coder/.config/sops/age
                   install -m 600 /var/run/secrets/theia/age.agekey /home/coder/.config/sops/age/keys.txt
+                fi
+
+                # 7. Ensure in-cluster kubeconfig exists (gives k9s/kubectl an active context using the rotating SA token)
+                if [ ! -f "/home/coder/.kube/config" ]; then
+                  mkdir -p /home/coder/.kube
+                  cat <<'EOF' > /home/coder/.kube/config
+                apiVersion: v1
+                kind: Config
+                clusters:
+                - name: in-cluster
+                  cluster:
+                    server: https://kubernetes.default.svc:443
+                    certificate-authority: /var/run/secrets/kubernetes.io/serviceaccount/ca.crt
+                users:
+                - name: theia
+                  user:
+                    tokenFile: /var/run/secrets/kubernetes.io/serviceaccount/token
+                contexts:
+                - name: in-cluster
+                  context:
+                    cluster: in-cluster
+                    user: theia
+                    namespace: default
+                current-context: in-cluster
+                EOF
+                  chmod 600 /home/coder/.kube/config
+                fi
+                if [ -d "/home/coder/GitProjects/home-ops" ] && [ ! -e "/home/coder/GitProjects/home-ops/kubeconfig" ]; then
+                  ln -sf /home/coder/.kube/config /home/coder/GitProjects/home-ops/kubeconfig
                 fi
             env:
               HOME: "/home/coder"
