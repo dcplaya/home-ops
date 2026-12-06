@@ -53,7 +53,7 @@ spec:
           identifier: theia
 
         initContainers:
-          install-agy:
+          init-tools:
             image:
               repository: docker.io/library/buildpack-deps
               tag: "bookworm-curl@sha256:47829a8a72a39ce95fd43d0676572a3e6b7488caa2d6cadae9fe90b0ff77e755"
@@ -63,14 +63,39 @@ spec:
               - -c
               - |
                 set -euo pipefail
+                mkdir -p /home/coder/.local/bin
+                export PATH="/home/coder/.local/bin:${PATH}"
+
+                # 1. Antigravity CLI (agy)
                 if [ ! -x "/home/coder/.local/bin/agy" ]; then
                   echo "Installing Antigravity CLI (agy)..."
                   curl -fsSL https://antigravity.google/cli/install.sh | bash
                 else
                   echo "Antigravity CLI already installed: $(/home/coder/.local/bin/agy --version)"
-                  # Uncomment below if you also want agy to auto-update on every pod restart:
-                  # /home/coder/.local/bin/agy update || true
                 fi
+
+                # 2. mise (manages kubectl, flux, helm, sops, talosctl, python, etc. via .mise.toml)
+                if [ ! -x "/home/coder/.local/bin/mise" ]; then
+                  echo "Installing mise..."
+                  curl -fsSL https://mise.run | sh
+                else
+                  echo "mise already installed: $(/home/coder/.local/bin/mise --version)"
+                fi
+
+                # 3. atuin (shell history sync) via mise
+                if ! /home/coder/.local/bin/mise which atuin >/dev/null 2>&1; then
+                  echo "Installing atuin via mise..."
+                  /home/coder/.local/bin/mise use -g -y atuin
+                else
+                  echo "atuin already installed: $(/home/coder/.local/bin/mise exec -- atuin --version)"
+                fi
+
+                # 4. Ensure ~/.bashrc activates PATH, mise, and atuin (idempotent)
+                BASHRC="/home/coder/.bashrc"
+                touch "${BASHRC}"
+                grep -qF '/home/coder/.local/bin' "${BASHRC}" || echo 'export PATH="/home/coder/.local/bin:$PATH"' >> "${BASHRC}"
+                grep -qF 'mise activate bash' "${BASHRC}" || echo 'eval "$(/home/coder/.local/bin/mise activate bash)"' >> "${BASHRC}"
+                grep -qF 'atuin init bash' "${BASHRC}" || echo 'if command -v atuin >/dev/null 2>&1; then eval "$(atuin init bash)"; fi' >> "${BASHRC}"
             env:
               HOME: "/home/coder"
 
@@ -242,7 +267,7 @@ spec:
       app:
         hostnames: [ "{{ .Release.Name }}.${SECRET_DOMAIN}" ]
         parentRefs:
-        - name: envoy-external
+        - name: envoy-internal
           namespace: network
           sectionName: https
         rules:
