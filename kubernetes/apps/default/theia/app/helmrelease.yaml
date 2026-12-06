@@ -82,13 +82,15 @@ spec:
                   echo "mise already installed: $(/home/coder/.local/bin/mise --version)"
                 fi
 
-                # 3. atuin (shell history sync) via mise
-                if ! /home/coder/.local/bin/mise which atuin >/dev/null 2>&1; then
-                  echo "Installing atuin via mise..."
-                  /home/coder/.local/bin/mise use -g -y atuin
-                else
-                  echo "atuin already installed: $(/home/coder/.local/bin/mise exec -- atuin --version)"
-                fi
+                # 3. Global CLI tools via mise (atuin, k9s)
+                for tool in atuin k9s; do
+                  if ! /home/coder/.local/bin/mise which "${tool}" >/dev/null 2>&1; then
+                    echo "Installing ${tool} via mise..."
+                    /home/coder/.local/bin/mise use -g -y "${tool}"
+                  else
+                    echo "${tool} already installed"
+                  fi
+                done
 
                 # 4. Ensure ~/.bashrc activates PATH, mise, and atuin (idempotent)
                 BASHRC="/home/coder/.bashrc"
