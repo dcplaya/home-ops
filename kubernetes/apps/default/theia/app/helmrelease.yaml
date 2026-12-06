@@ -151,7 +151,6 @@ spec:
                   mkdir -p /home/coder/.config/sops/age
                   install -m 600 /var/run/secrets/theia/age.agekey /home/coder/.config/sops/age/keys.txt
                 fi
-                mkdir -p /home/coder/GitProjects/home-ops
             env:
               HOME: "/home/coder"
 
