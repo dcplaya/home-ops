@@ -38,11 +38,11 @@ wifi:
   domain: ${wifi_domain}
   min_auth_mode: WPA2
   reboot_timeout: 15min
-  ap_timeout: 5min
 
   ap:
     ssid: "${device_name} Fallback"
     password: ${ota_password}
+    ap_timeout: 5min
 
 captive_portal:
 
