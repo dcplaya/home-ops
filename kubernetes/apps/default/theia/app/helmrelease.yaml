@@ -96,6 +96,13 @@ spec:
                 grep -qF '/home/coder/.local/bin' "${BASHRC}" || echo 'export PATH="/home/coder/.local/bin:$PATH"' >> "${BASHRC}"
                 grep -qF 'mise activate bash' "${BASHRC}" || echo 'eval "$(/home/coder/.local/bin/mise activate bash)"' >> "${BASHRC}"
                 grep -qF 'atuin init bash' "${BASHRC}" || echo 'if command -v atuin >/dev/null 2>&1; then eval "$(atuin init bash)"; fi' >> "${BASHRC}"
+
+                # 5. Install SSH keys with 0600 permissions (OpenSSH reads /home/node/.ssh from /etc/passwd)
+                if [ -f "/var/run/secrets/theia/ssh-privkey" ]; then
+                  install -m 700 -d /home/coder/.ssh
+                  install -m 600 /var/run/secrets/theia/ssh-privkey /home/coder/.ssh/id_ed25519
+                  install -m 644 /var/run/secrets/theia/ssh-pubkey /home/coder/.ssh/id_ed25519.pub
+                fi
             env:
               HOME: "/home/coder"
 
@@ -161,7 +168,9 @@ spec:
         - subPath: "data"
           path: "/home/coder"
         - subPath: "ssh"
-          path: "/home/coder/.ssh" # override secret mount perms
+          path: "/home/coder/.ssh"
+        - subPath: "ssh"
+          path: "/home/node/.ssh" # OpenSSH reads /etc/passwd home dir for UID 1000 (node)
         - subPath: "nix-var"
           path: "/nix/var"
       misc:
@@ -197,13 +206,10 @@ spec:
         name: "theia-secret"
         advancedMounts:
           theia:
+            init-tools:
+            - path: "/var/run/secrets/theia"
+              readOnly: true
             app:
-            - subPath: "ssh-privkey"
-              path: "/home/coder/.ssh/id_ed25519"
-              readOnly: true
-            - subPath: "ssh-pubkey"
-              path: "/home/coder/.ssh/id_ed25519.pub"
-              readOnly: true
             - subPath: "age.agekey"
               path: "/home/coder/.config/sops/age/keys.txt"
               readOnly: true
