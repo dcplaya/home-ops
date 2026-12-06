@@ -598,7 +598,7 @@ binary_sensor:
               - script.execute: d2d_sync_on_ready
 
   - platform: gpio
-    id: button
+    id: onboard_button
     internal: true
     pin:
       number: GPIO0
