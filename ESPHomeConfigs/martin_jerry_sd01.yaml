@@ -44,7 +44,18 @@ esphome:
     priority: -100
     then:
       - delay: 2s
-      - lambda: "id(d2d_boot_ready) = true;"
+      - lambda: |-
+          id(d2d_boot_ready) = true;
+          static const char *const MODES[] = {"Disabled", "3-Way Primary", "3-Way Remote", "Synced Peer"};
+          static const char *const TRANSPORTS[] = {"UDP", "ESP-NOW", "UDP + ESP-NOW"};
+          static const char *const TRIGGERS[] = {"Always", "Offline Only"};
+          size_t m = id(d2d_mode).active_index().value_or(0);
+          size_t t = id(d2d_transport).active_index().value_or(0);
+          size_t g = id(d2d_trigger).active_index().value_or(0);
+          ESP_LOGI("mj_sd01", "Boot ready: smart_mode=%s, d2d=%s (%s, %s, grp=%d)",
+                   id(smart_mode).state ? "ON" : "OFF",
+                   m < 4 ? MODES[m] : "?", t < 3 ? TRANSPORTS[t] : "?", g < 2 ? TRIGGERS[g] : "?",
+                   (int)roundf(id(d2d_group_id).state));
       - script.execute: d2d_sync_on_ready
 
 globals:
@@ -109,6 +120,7 @@ captive_portal:
 # Wi-Fi / API / Web UI logging remains active.
 logger:
   baud_rate: 0
+  level: DEBUG
 
 ota:
   - platform: esphome
@@ -144,6 +156,8 @@ udp:
               uint32_t sender = ((uint32_t)data[4] << 24) | ((uint32_t)data[5] << 16) | ((uint32_t)data[6] << 8) | data[7];
               uint16_t rx_tag = ((uint16_t)data[12] << 8) | data[13];
               id(d2d_handle_packet).execute(1, data[3], (int32_t)sender, data[8], data[9], data[10], data[11], rx_tag);
+            } else if (data.size() >= 2 && data[0] == 0x4D && data[1] == 0x4A) {
+              ESP_LOGW("d2d", "Ignored malformed UDP packet (size=%u, ver=%u)", (unsigned)data.size(), data.size() >= 3 ? (unsigned)data[2] : 0u);
             }
 
 espnow:
@@ -156,6 +170,8 @@ espnow:
           uint32_t sender = ((uint32_t)data[4] << 24) | ((uint32_t)data[5] << 16) | ((uint32_t)data[6] << 8) | data[7];
           uint16_t rx_tag = ((uint16_t)data[12] << 8) | data[13];
           id(d2d_handle_packet).execute(2, data[3], (int32_t)sender, data[8], data[9], data[10], data[11], rx_tag);
+        } else if (size >= 2 && data[0] == 0x4D && data[1] == 0x4A) {
+          ESP_LOGW("d2d", "Ignored malformed ESPNOW packet (size=%u, ver=%u)", (unsigned)size, size >= 3 ? (unsigned)data[2] : 0u);
         }
 
 api:
@@ -176,12 +192,15 @@ api:
               - lambda: |-
                   float val = clamp(ha_brightness / 100.0f, 0.0f, 1.0f);
                   bool is_on = val > 0.01f;
+                  ESP_LOGD("mj_sd01", "HA service sync_smart_brightness: %.1f%% (is_on=%s)", ha_brightness, is_on ? "true" : "false");
                   id(last_smart_on) = is_on;
                   id(last_smart_brightness) = val;
                   id(set_indicator_leds).execute(is_on, val);
                   if (id(d2d_boot_ready) && id(d2d_mode).active_index().value_or(0) == 1) {
                     id(d2d_broadcast_state).execute();
                   }
+            else:
+              - lambda: 'ESP_LOGD("mj_sd01", "Ignored sync_smart_brightness (smart_mode OFF, not 3-Way Remote)");'
 
 output:
   - platform: gpio
@@ -243,11 +262,16 @@ select:
                   then:
                     - lambda: |-
                         // Entering 3-Way Remote: ensure unused local relay is off and clear stale LEDs
+                        ESP_LOGI("d2d", "D2D mode changed to 3-Way Remote -> turning off unused local dimmer");
                         id(d2d_applying_remote) = true;
                         id(dimmer).turn_off().perform();
                         id(d2d_applying_remote) = false;
                         id(set_indicator_leds).execute(false, 0.0f);
                   else:
+                    - lambda: |-
+                        static const char *const MODES[] = {"Disabled", "3-Way Primary", "3-Way Remote", "Synced Peer"};
+                        size_t m = id(d2d_mode).active_index().value_or(0);
+                        ESP_LOGI("d2d", "D2D mode changed to %s", m < 4 ? MODES[m] : "?");
                     - script.execute: update_indicator_leds
               - script.execute: d2d_sync_on_ready
 
@@ -375,10 +399,12 @@ switch:
       sorting_group_id: group_config
       sorting_weight: 10
     turn_on_action:
+      - lambda: 'ESP_LOGI("mj_sd01", "Smart Bulb Mode enabled -> energizing load at 100%%");'
       - light.turn_on:
           id: dimmer
           brightness: 1.0
     turn_off_action:
+      - lambda: 'ESP_LOGI("mj_sd01", "Smart Bulb Mode disabled");'
       - script.execute: update_indicator_leds
 
   - platform: template
@@ -392,6 +418,10 @@ switch:
     turn_on_action:
       - script.execute: execute_power_cycle
     turn_off_action:
+      - lambda: |-
+          if (id(execute_power_cycle).is_running()) {
+            ESP_LOGW("mj_sd01", "Smart bulb power cycle aborted -> restoring load power");
+          }
       - script.stop: execute_power_cycle
       - light.turn_on:
           id: dimmer
@@ -468,6 +498,7 @@ script:
 
   - id: execute_power_cycle
     then:
+      - lambda: 'ESP_LOGW("mj_sd01", "Starting smart bulb power cycle (%d cycles)", (int)roundf(id(cycle_count).state));'
       - repeat:
           count: !lambda "return id(cycle_count).state;"
           then:
@@ -477,6 +508,7 @@ script:
                 id: dimmer
                 brightness: 1.0
             - delay: 2s
+      - lambda: 'ESP_LOGI("mj_sd01", "Smart bulb power cycle complete");'
       - switch.template.publish:
           id: cycle_enable
           state: OFF
@@ -498,10 +530,13 @@ script:
           size_t trigger = id(d2d_trigger).active_index().value_or(0);
           bool ha_conn = id(ha_is_connected).state;
           bool d2d_active = (mode != 0) && (trigger == 0 || !ha_conn);
+          const char *act_name = (action_type == 1) ? "toggle" :
+                                 (action_type == 2) ? "dim_step" : "set_brightness";
 
           if (mode == 2) {
             // 3-Way Remote: never energize local relay; forward commands when D2D is active
             if (d2d_active) {
+              ESP_LOGD("mj_sd01", "Button %s (val=%d): 3-Way Remote -> forwarding via D2D", act_name, val);
               if (action_type == 1) {
                 id(d2d_send_packet).execute(1, 0, 0);
               } else if (action_type == 2) {
@@ -509,6 +544,8 @@ script:
               } else if (action_type == 3) {
                 id(d2d_send_packet).execute(3, 1, clamp(val, 1, 100));
               }
+            } else {
+              ESP_LOGD("mj_sd01", "Button %s (val=%d): 3-Way Remote -> D2D inactive (ha=%s)", act_name, val, ha_conn ? "online" : "offline");
             }
             return;
           }
@@ -516,6 +553,8 @@ script:
           // Disabled (0), 3-Way Primary (1), or Synced Peer (3):
           // Respect Smart Bulb Mode while HA is connected; always control local dimmer when HA is offline
           if (!ha_conn || !id(smart_mode).state) {
+            ESP_LOGD("mj_sd01", "Button %s (val=%d) -> local dimmer%s",
+                     act_name, val, (!ha_conn && id(smart_mode).state) ? " (Smart Bulb offline fallback)" : "");
             if (action_type == 1) {
               id(dimmer).toggle().perform();
             } else if (action_type == 2) {
@@ -525,6 +564,8 @@ script:
               call.set_brightness(clamp(val / 100.0f, 0.01f, 1.0f));
               call.perform();
             }
+          } else {
+            ESP_LOGD("mj_sd01", "Button %s (val=%d) -> suppressed locally (Smart Bulb Mode, HA event sent)", act_name, val);
           }
 
   - id: d2d_transmit_once
@@ -562,8 +603,25 @@ script:
           size_t mode = id(d2d_mode).active_index().value_or(0);
           size_t trigger = id(d2d_trigger).active_index().value_or(0);
           bool d2d_active = (mode != 0) && (trigger == 0 || !id(ha_is_connected).state);
+          const char *tname = (msg_type == 1) ? "TOGGLE" :
+                              (msg_type == 2) ? "STEP" :
+                              (msg_type == 3) ? "SET" :
+                              (msg_type == 4) ? "SYNC" :
+                              (msg_type == 5) ? "REQ" : "EVT";
           if (!d2d_active) {
             id(d2d_tx_buf).clear();
+            ESP_LOGV("d2d", "TX %s suppressed (mode=%u, trigger=%u, ha=%d)",
+                     tname, (unsigned)mode, (unsigned)trigger, id(ha_is_connected).state ? 1 : 0);
+            return;
+          }
+          size_t sel_tr = id(d2d_transport).active_index().value_or(0);
+          bool wifi_ok = wifi::global_wifi_component != nullptr && wifi::global_wifi_component->is_connected();
+          bool will_udp = (sel_tr == 0 || sel_tr == 2) && wifi_ok;
+          bool will_espnow = (sel_tr == 1 || sel_tr == 2);
+          if (!will_udp && !will_espnow) {
+            id(d2d_tx_buf).clear();
+            ESP_LOGW("d2d", "TX skipped (%s): UDP selected but Wi-Fi disconnected", tname);
+            id(d2d_last_activity).publish_state("TX SKIPPED (Wi-Fi down)");
             return;
           }
           uint8_t mac[6];
@@ -596,15 +654,14 @@ script:
           id(d2d_tx_buf).push_back((uint8_t)(tag >> 8));
           id(d2d_tx_buf).push_back((uint8_t)(tag & 0xFF));
 
-          const char *tname = (msg_type == 1) ? "TOGGLE" :
-                              (msg_type == 2) ? "STEP" :
-                              (msg_type == 3) ? "SET" :
-                              (msg_type == 4) ? "SYNC" :
-                              (msg_type == 5) ? "REQ" : "EVT";
+          const char *tr_str = (will_udp && will_espnow) ? "UDP+ESPNOW" :
+                               will_udp ? "UDP" :
+                               (sel_tr == 2) ? "ESPNOW(no-wifi)" : "ESPNOW";
           char status[40];
           snprintf(status, sizeof(status), "TX grp=%u %s (%d,%d)", group_id, tname, arg0, arg1);
           id(d2d_last_activity).publish_state(status);
-          ESP_LOGD("d2d", "TX grp=%u seq=%u type=%d a0=%d a1=%d tag=%04X", group_id, id(d2d_tx_seq), msg_type, arg0, arg1, tag);
+          ESP_LOGD("d2d", "TX[%s] grp=%u seq=%u %s (%d,%d) tag=%04X",
+                   tr_str, group_id, id(d2d_tx_seq), tname, arg0, arg1, tag);
       - if:
           condition:
             - lambda: "return !id(d2d_tx_buf).empty();"
@@ -660,18 +717,34 @@ script:
           size_t trigger = id(d2d_trigger).active_index().value_or(0);
           size_t sel_transport = id(d2d_transport).active_index().value_or(0);
           bool ha_conn = id(ha_is_connected).state;
+          const char *tr_name = (transport == 1) ? "UDP" : "ESPNOW";
 
           // Gate on D2D mode & trigger policy
-          if (mode == 0) return;
-          if (trigger == 1 && ha_conn) return;
+          if (mode == 0) {
+            ESP_LOGV("d2d", "RX[%s] ignored: D2D Disabled", tr_name);
+            return;
+          }
+          if (trigger == 1 && ha_conn) {
+            ESP_LOGV("d2d", "RX[%s] ignored: Offline Only while HA connected", tr_name);
+            return;
+          }
 
           // Gate on selected transport (0=UDP, 1=ESP-NOW, 2=Both)
-          if (transport == 1 && sel_transport == 1) return;
-          if (transport == 2 && sel_transport == 0) return;
+          if (transport == 1 && sel_transport == 1) {
+            ESP_LOGD("d2d", "RX[UDP] ignored: transport mismatch (selected=ESP-NOW)");
+            return;
+          }
+          if (transport == 2 && sel_transport == 0) {
+            ESP_LOGD("d2d", "RX[ESPNOW] ignored: transport mismatch (selected=UDP)");
+            return;
+          }
 
           // Filter by Group ID
           int my_group = clamp((int)roundf(id(d2d_group_id).state), 1, 255);
-          if (group_id != my_group) return;
+          if (group_id != my_group) {
+            ESP_LOGV("d2d", "RX[%s] ignored: group %d != %d", tr_name, group_id, my_group);
+            return;
+          }
 
           // Ignore our own reflected broadcasts
           uint8_t mac[6];
@@ -705,7 +778,7 @@ script:
           h *= 16777619u;
           uint16_t expected_tag = (uint16_t)((h >> 16) ^ (h & 0xFFFF));
           if ((uint16_t)(rx_tag & 0xFFFF) != expected_tag) {
-            ESP_LOGW("d2d", "Dropped packet from %08X: PIN/tag mismatch", src_id);
+            ESP_LOGW("d2d", "Dropped %s packet from %08lX (grp=%d): PIN/tag mismatch", tr_name, (unsigned long)src_id, group_id);
             id(d2d_last_activity).publish_state("RX DROPPED (PIN mismatch)");
             return;
           }
@@ -717,6 +790,7 @@ script:
             if (id(d2d_dedup_sender)[i] == src_id &&
                 id(d2d_dedup_seq)[i] == seq_u8 &&
                 (uint32_t)(now - id(d2d_dedup_time)[i]) < 1500) {
+              ESP_LOGV("d2d", "RX[%s] dup dropped: src=%08lX seq=%u", tr_name, (unsigned long)src_id, seq_u8);
               return;
             }
           }
@@ -726,7 +800,6 @@ script:
           id(d2d_dedup_time)[idx] = now;
           id(d2d_dedup_idx) = (uint8_t)((idx + 1) % 4);
 
-          const char *tr_name = (transport == 1) ? "UDP" : "ESPNOW";
           const char *tname = (msg_type == 1) ? "TOGGLE" :
                               (msg_type == 2) ? "STEP" :
                               (msg_type == 3) ? "SET" :
@@ -735,8 +808,8 @@ script:
           char status[44];
           snprintf(status, sizeof(status), "RX %s grp=%d %s (%d,%d)", tr_name, group_id, tname, arg0, arg1);
           id(d2d_last_activity).publish_state(status);
-          ESP_LOGD("d2d", "RX[%s] grp=%d src=%08X seq=%u type=%d a0=%d a1=%d",
-                   tr_name, group_id, src_id, seq_u8, msg_type, arg0, arg1);
+          ESP_LOGD("d2d", "RX[%s] grp=%d src=%08lX seq=%u %s (%d,%d)",
+                   tr_name, group_id, (unsigned long)src_id, seq_u8, tname, arg0, arg1);
 
           // ---- Mode 1: 3-Way Primary (owns physical load) ----
           if (mode == 1) {
@@ -747,6 +820,7 @@ script:
             }
             if (id(smart_mode).state && ha_conn) {
               // Keep smart bulb relay powered when HA is online
+              ESP_LOGD("d2d", "RX %s ignored on load: Smart Bulb Mode active and HA connected", tname);
               return;
             }
             if (msg_type == 1) {
@@ -762,6 +836,8 @@ script:
                 call.set_brightness(clamp(arg1 / 100.0f, 0.01f, 1.0f));
                 call.perform();
               }
+            } else {
+              ESP_LOGV("d2d", "RX %s not applicable in 3-Way Primary mode", tname);
             }
             return;
           }
@@ -772,6 +848,8 @@ script:
               bool is_on = (arg0 != 0);
               float val = clamp(arg1 / 100.0f, 0.0f, 1.0f);
               id(set_indicator_leds).execute(is_on, val);
+            } else {
+              ESP_LOGV("d2d", "RX %s not applicable in 3-Way Remote mode", tname);
             }
             return;
           }
@@ -783,6 +861,7 @@ script:
               return;
             }
             if (id(smart_mode).state && ha_conn) {
+              ESP_LOGD("d2d", "RX %s ignored on load: Smart Bulb Mode active and HA connected", tname);
               return;
             }
             if (msg_type == 3) {
@@ -804,6 +883,8 @@ script:
                   id(d2d_applying_remote) = false;
                 }
               }
+            } else {
+              ESP_LOGV("d2d", "RX %s not applicable in Synced Peer mode", tname);
             }
           }
 
@@ -836,13 +917,23 @@ binary_sensor:
   - platform: status
     id: ha_is_connected
     internal: true
+    on_press:
+      then:
+        - lambda: |-
+            ESP_LOGI("mj_sd01", "Home Assistant API connected (smart_mode=%s, d2d_trigger=%s)",
+                     id(smart_mode).state ? "ON" : "OFF",
+                     id(d2d_trigger).active_index().value_or(0) == 1 ? "Offline Only" : "Always");
     on_release:
       then:
+        - lambda: |-
+            ESP_LOGW("mj_sd01", "Home Assistant API disconnected%s",
+                     id(smart_mode).state ? " -> Smart Bulb offline fallback active" : "");
         # When HA disconnects in Offline Only mode, immediately sync D2D group state
         - if:
             condition:
               - lambda: "return id(d2d_boot_ready) && id(d2d_trigger).active_index().value_or(0) == 1;"
             then:
+              - lambda: 'ESP_LOGI("d2d", "HA offline in Offline Only mode -> triggering D2D sync");'
               - script.execute: d2d_sync_on_ready
 
   ###########################################
@@ -908,6 +999,7 @@ binary_sensor:
           - ON for at most 500ms
           - OFF for at least 250ms
         then:
+          - lambda: 'ESP_LOGD("mj_sd01", "Button main: triple_click (ha=%s)", id(ha_is_connected).state ? "online" : "offline");'
           - if:
               condition:
                 - lambda: "return id(ha_is_connected).state;"
@@ -982,6 +1074,7 @@ binary_sensor:
           - ON for at most 500ms
           - OFF for at least 250ms
         then:
+          - lambda: 'ESP_LOGD("mj_sd01", "Button down: triple_click (ha=%s)", id(ha_is_connected).state ? "online" : "offline");'
           - if:
               condition:
                 - lambda: "return id(ha_is_connected).state;"
@@ -1079,6 +1172,7 @@ binary_sensor:
           - ON for at most 500ms
           - OFF for at least 250ms
         then:
+          - lambda: 'ESP_LOGD("mj_sd01", "Button up: triple_click (ha=%s)", id(ha_is_connected).state ? "online" : "offline");'
           - if:
               condition:
                 - lambda: "return id(ha_is_connected).state;"
