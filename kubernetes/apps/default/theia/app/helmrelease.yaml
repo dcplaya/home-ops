@@ -128,12 +128,15 @@ spec:
                 fi
                 ln -sf "$(/home/coder/.local/bin/mise which rg)" /home/coder/.local/bin/rg
 
-                # 4. Ensure ~/.bashrc activates PATH, mise, and atuin (idempotent)
+                # 4. Ensure ~/.bashrc activates PATH, mise, and atuin, and ~/.profile sources ~/.bashrc (idempotent)
                 BASHRC="/home/coder/.bashrc"
                 touch "$BASHRC"
                 grep -qF '/home/coder/.local/bin' "$BASHRC" || echo 'export PATH="/home/coder/.local/bin:$PATH"' >> "$BASHRC"
                 grep -qF 'mise activate bash' "$BASHRC" || echo 'eval "$(/home/coder/.local/bin/mise activate bash)"' >> "$BASHRC"
                 grep -qF 'atuin init bash' "$BASHRC" || echo 'if command -v atuin >/dev/null 2>&1; then eval "$(atuin init bash)"; fi' >> "$BASHRC"
+                PROFILE="/home/coder/.profile"
+                touch "$PROFILE"
+                grep -qF '. "$HOME/.bashrc"' "$PROFILE" || echo '[ -f "$HOME/.bashrc" ] && . "$HOME/.bashrc"' >> "$PROFILE"
 
                 # 6. Install SSH and SOPS age keys with 0600 permissions
                 #    (avoids kubelet creating parent dirs as root:root, OpenSSH rejecting 0644,
