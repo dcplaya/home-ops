@@ -107,6 +107,7 @@ spec:
                 jq aqua:jqlang/jq
                 yq aqua:mikefarah/yq
                 gh aqua:cli/cli
+                rg aqua:BurntSushi/ripgrep
                 EOF
                 if [ -n "$missing" ]; then
                   echo "Installing tools via mise:$missing"
@@ -114,6 +115,7 @@ spec:
                 else
                   echo "All global mise tools already installed"
                 fi
+                ln -sf "$(/home/coder/.local/bin/mise which rg)" /home/coder/.local/bin/rg
 
                 # 4. Ensure ~/.bashrc activates PATH, mise, and atuin (idempotent)
                 BASHRC="/home/coder/.bashrc"
