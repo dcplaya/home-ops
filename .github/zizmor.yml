@@ -1,0 +1,5 @@
+---
+rules:
+  superfluous-actions:
+    ignore:
+      - release.yaml
