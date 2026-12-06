@@ -1,0 +1,240 @@
+---
+# yaml-language-server: $schema=https://json.schemastore.org/github-workflow.json
+name: "Cluster Checks"
+
+on:
+  workflow_dispatch:
+  pull_request:
+    branches: ["main"]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+env:
+  # renovate: datasource=github-releases depName=gitleaks/gitleaks
+  GITLEAKS_VERSION: "8.30.0"
+  # renovate: datasource=github-releases depName=google/go-containerregistry
+  CRANE_VERSION: "0.22.1"
+
+jobs:
+  changes:
+    name: Detect Changes
+    runs-on: ubuntu-latest
+    outputs:
+      talos: ${{ steps.filter.outputs.talos }}
+      kubernetes: ${{ steps.filter.outputs.kubernetes }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Detect changed paths
+        id: filter
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+        run: |
+          set -euo pipefail
+          if [[ "${EVENT_NAME}" == "workflow_dispatch" ]]; then
+            echo "talos=true" >> "${GITHUB_OUTPUT}"
+            echo "kubernetes=true" >> "${GITHUB_OUTPUT}"
+            exit 0
+          fi
+
+          changed="$(git diff --name-only "${BASE_SHA}...HEAD")"
+          echo "Changed files:"
+          echo "${changed}"
+
+          if echo "${changed}" | grep -qE '^talos/'; then
+            echo "talos=true" >> "${GITHUB_OUTPUT}"
+          else
+            echo "talos=false" >> "${GITHUB_OUTPUT}"
+          fi
+
+          if echo "${changed}" | grep -qE '^kubernetes/'; then
+            echo "kubernetes=true" >> "${GITHUB_OUTPUT}"
+          else
+            echo "kubernetes=false" >> "${GITHUB_OUTPUT}"
+          fi
+
+  gitleaks:
+    name: Secret Scan (gitleaks)
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Setup Mise
+        uses: jdx/mise-action@7e2b3c3d1450331892809a84e22e30e3f52c1e92 # v5.5.0
+        env:
+          GITHUB_TOKEN: "${{ secrets.GITHUB_TOKEN }}"
+        with:
+          cache: true
+          install: false
+
+      - name: Run gitleaks
+        env:
+          MISE_GITHUB_TOKEN: "${{ secrets.GITHUB_TOKEN }}"
+        run: |
+          set -euo pipefail
+          mise exec "aqua:gitleaks/gitleaks@${GITLEAKS_VERSION}" -- gitleaks dir --no-banner --redact .
+
+  talos-validate:
+    name: Validate Talos Configs
+    needs: changes
+    if: ${{ needs.changes.outputs.talos == 'true' }}
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Setup Talos tools
+        uses: jdx/mise-action@7e2b3c3d1450331892809a84e22e30e3f52c1e92 # v5.5.0
+        env:
+          GITHUB_TOKEN: "${{ secrets.GITHUB_TOKEN }}"
+        with:
+          cache: true
+          install_args: aqua:budimanjojo/talhelper aqua:siderolabs/talos
+
+      - name: Generate and validate Talos machine configs
+        run: |
+          set -euo pipefail
+          mkdir -p /tmp/talos-out
+          talhelper gensecret > /tmp/ci-talsecret.yaml
+          (
+            cd talos
+            talhelper genconfig \
+              --secret-file /tmp/ci-talsecret.yaml \
+              --out-dir /tmp/talos-out \
+              --offline-mode \
+              --no-gitignore
+          )
+          shopt -s nullglob
+          configs=(/tmp/talos-out/*.yaml)
+          if [[ "${#configs[@]}" -eq 0 ]]; then
+            echo "ERROR: talhelper generated no machine configs" >&2
+            exit 1
+          fi
+          for cfg in "${configs[@]}"; do
+            echo "Validating $(basename "${cfg}")..."
+            talosctl validate --config "${cfg}" --mode metal --strict
+          done
+
+  verify-images:
+    name: Verify Changed Container Images
+    needs: changes
+    if: ${{ github.event_name == 'pull_request' && needs.changes.outputs.kubernetes == 'true' }}
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Setup Mise
+        uses: jdx/mise-action@7e2b3c3d1450331892809a84e22e30e3f52c1e92 # v5.5.0
+        env:
+          GITHUB_TOKEN: "${{ secrets.GITHUB_TOKEN }}"
+        with:
+          cache: true
+          install: false
+
+      - name: Extract and verify changed container images
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          MISE_GITHUB_TOKEN: "${{ secrets.GITHUB_TOKEN }}"
+        run: |
+          set -euo pipefail
+          images="$(
+            python3 - "${BASE_SHA}" <<'PY'
+          import re, subprocess, sys, yaml
+
+          base_sha = sys.argv[1]
+          changed = subprocess.check_output(
+              ["git", "diff", "--name-only", "--diff-filter=AM", f"{base_sha}...HEAD", "--", "kubernetes/"],
+              text=True,
+          ).splitlines()
+
+          def extract_images(obj):
+              found = set()
+              if isinstance(obj, dict):
+                  if "repository" in obj and "tag" in obj:
+                      repo = obj.get("repository")
+                      tag = obj.get("tag")
+                      if isinstance(repo, str) and isinstance(tag, (str, int, float)):
+                          tag_s = str(tag).strip()
+                          repo_s = repo.strip()
+                          if repo_s and tag_s and "${" not in repo_s and "${" not in tag_s and "{{" not in repo_s and "{{" not in tag_s:
+                              sep = "@" if tag_s.startswith("sha256:") else ":"
+                              found.add(f"{repo_s}{sep}{tag_s}")
+                  img = obj.get("image")
+                  if isinstance(img, str):
+                      img_s = img.strip()
+                      if ":" in img_s and "${" not in img_s and "{{" not in img_s and not img_s.startswith("http"):
+                          found.add(img_s)
+                  for v in obj.values():
+                      found |= extract_images(v)
+              elif isinstance(obj, list):
+                  for item in obj:
+                      found |= extract_images(item)
+              return found
+
+          def load_images(content):
+              imgs = set()
+              for doc in yaml.safe_load_all(content):
+                  if doc:
+                      imgs |= extract_images(doc)
+              return imgs
+
+          new_images = set()
+          for path in changed:
+              if not path.endswith(".yaml") or path.endswith(".sops.yaml"):
+                  continue
+              try:
+                  with open(path, "r", encoding="utf-8") as fh:
+                      head_imgs = load_images(fh.read())
+              except Exception:
+                  continue
+              try:
+                  base_content = subprocess.check_output(
+                      ["git", "show", f"{base_sha}:{path}"],
+                      text=True,
+                      stderr=subprocess.DEVNULL,
+                  )
+                  base_imgs = load_images(base_content)
+              except Exception:
+                  base_imgs = set()
+              new_images |= (head_imgs - base_imgs)
+
+          for img in sorted(new_images):
+              print(img)
+          PY
+          )"
+
+          if [[ -z "${images}" ]]; then
+            echo "No new or updated container images detected in this PR."
+            exit 0
+          fi
+
+          echo "Verifying container image manifests for linux/amd64:"
+          failed=0
+          while IFS= read -r img; do
+            [[ -z "${img}" ]] && continue
+            echo "  - ${img}"
+            if ! mise exec "aqua:google/go-containerregistry@${CRANE_VERSION}" -- crane manifest --platform linux/amd64 "${img}" >/dev/null; then
+              echo "ERROR: Failed to resolve linux/amd64 manifest for ${img}" >&2
+              failed=1
+            fi
+          done <<< "${images}"
+          exit "${failed}"
