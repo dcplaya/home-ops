@@ -55,8 +55,8 @@ spec:
         initContainers:
           install-agy:
             image:
-              repository: ghcr.io/eclipse-theia/theia-ide/theia-ide
-              tag: "1.77.0@sha256:b6322ffbd98d199a116b2cb9d50a2f4f9321823413800042ebf09e92b8305bc0"
+              repository: ghcr.io/coder/code-server
+              tag: "4.145.2@sha256:09565f9e07f5624554e295e8bab0e2fec4a7c533eb3cff459ed6596a4d3d7c1c"
               pullPolicy: IfNotPresent
             command:
               - /bin/bash
