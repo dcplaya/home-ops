@@ -1,11 +1,37 @@
 # ##################################################################
 # Martin Jerry Dimmer MJ-SD01 - Advanced Smart/Dumb Dimmer
+# Features:
+#   - Standalone dimmer & Smart Bulb Mode with HA offline fallback
+#   - Runtime-configurable Direct Device-to-Device (D2D) comms via
+#     UDP broadcast and/or ESP-NOW (configurable in HA & Web UI)
+#   - Modes: Disabled, 3-Way Primary, 3-Way Remote, Synced Peer
+#   - 2x broadcast burst + dedup, 60s Primary heartbeat, keyed FNV-1a
+#     integrity tag, and Web UI/HA diagnostic sensors
+# ##################################################################
+#
+# D2D Binary Packet Protocol (14 bytes fixed, v1):
+#   [0..1]   Magic: 0x4D, 0x4A ("MJ")
+#   [2]      Version: 0x01
+#   [3]      Group ID: 1..255
+#   [4..7]   Sender ID: last 4 bytes of sender MAC address
+#   [8]      Sequence: rolling 0..255 (deduplicates bursts & UDP+ESP-NOW)
+#   [9]      Msg Type:
+#              1 = CMD_TOGGLE     (Remote -> Primary: toggle dimmer)
+#              2 = CMD_DIM_STEP   (Remote -> Primary: arg0 = signed int8 % step)
+#              3 = CMD_SET_STATE  (Remote -> Primary / Peer <-> Peer: arg0 = on/off, arg1 = 0..100%)
+#              4 = STATE_SYNC     (Primary -> Remote: arg0 = on/off, arg1 = 0..100% LEDs only)
+#              5 = STATE_REQ      (Remote/Peer -> Group: request current state)
+#              6 = BUTTON_EVENT   (Reserved for future modes: arg0 = button, arg1 = action)
+#   [10]     Arg 0
+#   [11]     Arg 1
+#   [12..13] Tag: 16-bit folded FNV-1a over bytes [0..11] + D2D Shared PIN
 # ##################################################################
 
 esp8266:
   board: esp01_1m
   framework:
     version: recommended
+  restore_from_flash: true
 
 esphome:
   name: ${device_name}
@@ -13,7 +39,55 @@ esphome:
   comment: ${device_description}
   project:
     name: "dcplaya.mj_sd01_advanced"
-    version: "1.4.3"
+    version: "1.5.0"
+  on_boot:
+    priority: -100
+    then:
+      - delay: 2s
+      - lambda: "id(d2d_boot_ready) = true;"
+      - script.execute: d2d_sync_on_ready
+
+globals:
+  - id: d2d_boot_ready
+    type: bool
+    restore_value: false
+    initial_value: 'false'
+  - id: d2d_applying_remote
+    type: bool
+    restore_value: false
+    initial_value: 'false'
+  - id: d2d_tx_seq
+    type: uint8_t
+    restore_value: false
+    initial_value: '0'
+  - id: d2d_tx_buf
+    type: std::vector<uint8_t>
+    restore_value: false
+    initial_value: 'std::vector<uint8_t>{}'
+  - id: d2d_dedup_sender
+    type: uint32_t[4]
+    restore_value: false
+    initial_value: '{0, 0, 0, 0}'
+  - id: d2d_dedup_seq
+    type: uint8_t[4]
+    restore_value: false
+    initial_value: '{0, 0, 0, 0}'
+  - id: d2d_dedup_time
+    type: uint32_t[4]
+    restore_value: false
+    initial_value: '{0, 0, 0, 0}'
+  - id: d2d_dedup_idx
+    type: uint8_t
+    restore_value: false
+    initial_value: '0'
+  - id: last_smart_on
+    type: bool
+    restore_value: false
+    initial_value: 'false'
+  - id: last_smart_brightness
+    type: float
+    restore_value: false
+    initial_value: '0.0f'
 
 wifi:
   ssid: ${wifi_ssid}
@@ -23,10 +97,18 @@ wifi:
   ap:
     ssid: "${device_name} Fallback"
     password: "FallbackPassword"
+  on_connect:
+    then:
+      - delay: 1s
+      - component.update: wifi_channel
+      - script.execute: d2d_sync_on_ready
 
 captive_portal:
 
+# Disable hardware UART logging: GPIO1 = Down Button (TX), GPIO3 = LED5 (RX).
+# Wi-Fi / API / Web UI logging remains active.
 logger:
+  baud_rate: 0
 
 ota:
   - platform: esphome
@@ -35,6 +117,46 @@ ota:
 web_server:
   port: 80
   version: 3
+  sorting_groups:
+    - id: group_controls
+      name: "Controls"
+      sorting_weight: 10
+    - id: group_d2d
+      name: "Device-to-Device Comms"
+      sorting_weight: 20
+    - id: group_config
+      name: "Device Configuration"
+      sorting_weight: 30
+    - id: group_diag
+      name: "Diagnostics"
+      sorting_weight: 40
+
+# Direct Device-to-Device Transports (runtime-selectable via Web UI / HA)
+udp:
+  - id: d2d_udp
+    port: 18512
+    addresses:
+      - "255.255.255.255"
+    on_receive:
+      then:
+        - lambda: |-
+            if (data.size() == 14 && data[0] == 0x4D && data[1] == 0x4A && data[2] == 0x01) {
+              uint32_t sender = ((uint32_t)data[4] << 24) | ((uint32_t)data[5] << 16) | ((uint32_t)data[6] << 8) | data[7];
+              uint16_t rx_tag = ((uint16_t)data[12] << 8) | data[13];
+              id(d2d_handle_packet).execute(1, data[3], (int32_t)sender, data[8], data[9], data[10], data[11], rx_tag);
+            }
+
+espnow:
+  id: d2d_espnow
+  auto_add_peer: true
+  enable_on_boot: true
+  on_receive:
+    - lambda: |-
+        if (size == 14 && data[0] == 0x4D && data[1] == 0x4A && data[2] == 0x01) {
+          uint32_t sender = ((uint32_t)data[4] << 24) | ((uint32_t)data[5] << 16) | ((uint32_t)data[6] << 8) | data[7];
+          uint16_t rx_tag = ((uint16_t)data[12] << 8) | data[13];
+          id(d2d_handle_packet).execute(2, data[3], (int32_t)sender, data[8], data[9], data[10], data[11], rx_tag);
+        }
 
 api:
   encryption:
@@ -47,15 +169,19 @@ api:
       then:
         - if:
             condition:
-              - switch.is_on: smart_mode
+              or:
+                - switch.is_on: smart_mode
+                - lambda: "return id(d2d_mode).active_index().value_or(0) == 2;"
             then:
               - lambda: |-
-                  float val = ha_brightness / 100.0;
-                  bool is_on = val > 0.01;
-                  if (is_on && val > 0.19) { id(led2).turn_on(); } else { id(led2).turn_off(); }
-                  if (is_on && val > 0.39) { id(led3).turn_on(); } else { id(led3).turn_off(); }
-                  if (is_on && val > 0.59) { id(led4).turn_on(); } else { id(led4).turn_off(); }
-                  if (is_on && val > 0.79) { id(led5).turn_on(); } else { id(led5).turn_off(); }
+                  float val = clamp(ha_brightness / 100.0f, 0.0f, 1.0f);
+                  bool is_on = val > 0.01f;
+                  id(last_smart_on) = is_on;
+                  id(last_smart_brightness) = val;
+                  id(set_indicator_leds).execute(is_on, val);
+                  if (id(d2d_boot_ready) && id(d2d_mode).active_index().value_or(0) == 1) {
+                    id(d2d_broadcast_state).execute();
+                  }
 
 output:
   - platform: gpio
@@ -89,16 +215,154 @@ power_supply:
     enable_time: ${no_delay}
     keep_on_time: ${no_delay}
 
+select:
+  - platform: template
+    name: "D2D Mode"
+    id: d2d_mode
+    optimistic: true
+    restore_value: true
+    initial_option: "Disabled"
+    entity_category: config
+    options:
+      - "Disabled"
+      - "3-Way Primary"
+      - "3-Way Remote"
+      - "Synced Peer"
+    web_server:
+      sorting_group_id: group_d2d
+      sorting_weight: 10
+    on_value:
+      then:
+        - if:
+            condition:
+              - lambda: "return id(d2d_boot_ready);"
+            then:
+              - if:
+                  condition:
+                    - lambda: "return id(d2d_mode).active_index().value_or(0) == 2;"
+                  then:
+                    - lambda: |-
+                        // Entering 3-Way Remote: ensure unused local relay is off and clear stale LEDs
+                        id(d2d_applying_remote) = true;
+                        id(dimmer).turn_off().perform();
+                        id(d2d_applying_remote) = false;
+                        id(set_indicator_leds).execute(false, 0.0f);
+                  else:
+                    - script.execute: update_indicator_leds
+              - script.execute: d2d_sync_on_ready
+
+  - platform: template
+    name: "D2D Transport"
+    id: d2d_transport
+    optimistic: true
+    restore_value: true
+    initial_option: "UDP"
+    entity_category: config
+    options:
+      - "UDP"
+      - "ESP-NOW"
+      - "UDP + ESP-NOW"
+    web_server:
+      sorting_group_id: group_d2d
+      sorting_weight: 20
+    on_value:
+      then:
+        - if:
+            condition:
+              - lambda: "return id(d2d_boot_ready);"
+            then:
+              - script.execute: d2d_sync_on_ready
+
+  - platform: template
+    name: "D2D Trigger"
+    id: d2d_trigger
+    optimistic: true
+    restore_value: true
+    initial_option: "Always"
+    entity_category: config
+    options:
+      - "Always"
+      - "Offline Only"
+    web_server:
+      sorting_group_id: group_d2d
+      sorting_weight: 30
+    on_value:
+      then:
+        - if:
+            condition:
+              - lambda: "return id(d2d_boot_ready);"
+            then:
+              - script.execute: d2d_sync_on_ready
+
 number:
+  - platform: template
+    name: "D2D Group ID"
+    id: d2d_group_id
+    optimistic: true
+    restore_value: true
+    mode: box
+    min_value: 1
+    max_value: 255
+    step: 1
+    initial_value: 1
+    entity_category: config
+    web_server:
+      sorting_group_id: group_d2d
+      sorting_weight: 40
+    on_value:
+      then:
+        - if:
+            condition:
+              - lambda: "return id(d2d_boot_ready);"
+            then:
+              - script.execute: d2d_sync_on_ready
+
+  - platform: template
+    name: "D2D Shared PIN"
+    id: d2d_pin
+    optimistic: true
+    restore_value: true
+    mode: box
+    min_value: 0
+    max_value: 65535
+    step: 1
+    initial_value: 0
+    entity_category: config
+    web_server:
+      sorting_group_id: group_d2d
+      sorting_weight: 45
+    on_value:
+      then:
+        - if:
+            condition:
+              - lambda: "return id(d2d_boot_ready);"
+            then:
+              - script.execute: d2d_sync_on_ready
+
   - platform: template
     name: "Power Cycle Count"
     id: cycle_count
     optimistic: true
+    restore_value: true
     min_value: 1
     max_value: 10
     step: 1
     initial_value: 5
     entity_category: config
+    web_server:
+      sorting_group_id: group_config
+      sorting_weight: 20
+
+button:
+  - platform: template
+    name: "D2D Sync Now"
+    id: d2d_sync_now
+    entity_category: config
+    web_server:
+      sorting_group_id: group_d2d
+      sorting_weight: 50
+    on_press:
+      - script.execute: d2d_sync_on_ready
 
 switch:
   - platform: template
@@ -107,6 +371,9 @@ switch:
     optimistic: true
     restore_mode: RESTORE_DEFAULT_OFF
     entity_category: config
+    web_server:
+      sorting_group_id: group_config
+      sorting_weight: 10
     turn_on_action:
       - light.turn_on:
           id: dimmer
@@ -119,6 +386,9 @@ switch:
     id: cycle_enable
     optimistic: true
     entity_category: config
+    web_server:
+      sorting_group_id: group_config
+      sorting_weight: 30
     turn_on_action:
       - script.execute: execute_power_cycle
     turn_off_action:
@@ -127,23 +397,63 @@ switch:
           id: dimmer
           brightness: 1.0
 
-script:
-  - id: update_indicator_leds
+sensor:
+  - platform: template
+    name: "Wi-Fi Channel"
+    id: wifi_channel
+    icon: "mdi:wifi-marker"
+    accuracy_decimals: 0
+    update_interval: 60s
+    entity_category: diagnostic
+    web_server:
+      sorting_group_id: group_diag
+      sorting_weight: 10
+    lambda: |-
+      return WiFi.channel();
+
+text_sensor:
+  - platform: template
+    name: "D2D Last Activity"
+    id: d2d_last_activity
+    icon: "mdi:swap-horizontal"
+    entity_category: diagnostic
+    web_server:
+      sorting_group_id: group_diag
+      sorting_weight: 20
+
+interval:
+  - interval: 60s
     then:
+      # Self-healing periodic LED state sync from 3-Way Primary to Remotes
       - if:
           condition:
-            or:
-              - switch.is_off: smart_mode
-              - lambda: |-
-                  return !id(ha_is_connected).state;
+            - lambda: "return id(d2d_boot_ready) && id(d2d_mode).active_index().value_or(0) == 1;"
           then:
-            - lambda: |-
-                float val = id(dimmer).remote_values.get_brightness();
-                bool is_on = id(dimmer).remote_values.is_on();
-                if (is_on && val > 0.19) { id(led2).turn_on(); } else { id(led2).turn_off(); }
-                if (is_on && val > 0.39) { id(led3).turn_on(); } else { id(led3).turn_off(); }
-                if (is_on && val > 0.59) { id(led4).turn_on(); } else { id(led4).turn_off(); }
-                if (is_on && val > 0.79) { id(led5).turn_on(); } else { id(led5).turn_off(); }
+            - script.execute: d2d_broadcast_state
+
+script:
+  - id: set_indicator_leds
+    parameters:
+      is_on: bool
+      brightness: float
+    then:
+      - lambda: |-
+          if (is_on && brightness > 0.19f) { id(led2).turn_on(); } else { id(led2).turn_off(); }
+          if (is_on && brightness > 0.39f) { id(led3).turn_on(); } else { id(led3).turn_off(); }
+          if (is_on && brightness > 0.59f) { id(led4).turn_on(); } else { id(led4).turn_off(); }
+          if (is_on && brightness > 0.79f) { id(led5).turn_on(); } else { id(led5).turn_off(); }
+
+  - id: update_indicator_leds
+    then:
+      - lambda: |-
+          size_t mode = id(d2d_mode).active_index().value_or(0);
+          // In 3-Way Remote mode, indicator LEDs mirror the Primary (or HA service), not the unused local relay
+          if (mode == 2) return;
+          if (!id(smart_mode).state || !id(ha_is_connected).state) {
+            float val = id(dimmer).remote_values.get_brightness();
+            bool is_on = id(dimmer).remote_values.is_on();
+            id(set_indicator_leds).execute(is_on, val);
+          }
 
   - id: adjust_dimmer
     parameters:
@@ -171,6 +481,332 @@ script:
           id: cycle_enable
           state: OFF
 
+  # ###########################################
+  # ##      Direct Device-to-Device Comms    ##
+  # ###########################################
+
+  # action_type: 1 = toggle, 2 = dim_step (val = signed % step), 3 = set_brightness (val = 1..100%)
+  - id: handle_button_action
+    mode: queued
+    max_runs: 6
+    parameters:
+      action_type: int
+      val: int
+    then:
+      - lambda: |-
+          size_t mode = id(d2d_mode).active_index().value_or(0);
+          size_t trigger = id(d2d_trigger).active_index().value_or(0);
+          bool ha_conn = id(ha_is_connected).state;
+          bool d2d_active = (mode != 0) && (trigger == 0 || !ha_conn);
+
+          if (mode == 2) {
+            // 3-Way Remote: never energize local relay; forward commands when D2D is active
+            if (d2d_active) {
+              if (action_type == 1) {
+                id(d2d_send_packet).execute(1, 0, 0);
+              } else if (action_type == 2) {
+                id(d2d_send_packet).execute(2, (uint8_t)(int8_t)val, 0);
+              } else if (action_type == 3) {
+                id(d2d_send_packet).execute(3, 1, clamp(val, 1, 100));
+              }
+            }
+            return;
+          }
+
+          // Disabled (0), 3-Way Primary (1), or Synced Peer (3):
+          // Respect Smart Bulb Mode while HA is connected; always control local dimmer when HA is offline
+          if (!ha_conn || !id(smart_mode).state) {
+            if (action_type == 1) {
+              id(dimmer).toggle().perform();
+            } else if (action_type == 2) {
+              id(adjust_dimmer).execute(val / 100.0f);
+            } else if (action_type == 3) {
+              auto call = id(dimmer).turn_on();
+              call.set_brightness(clamp(val / 100.0f, 0.01f, 1.0f));
+              call.perform();
+            }
+          }
+
+  - id: d2d_transmit_once
+    then:
+      - if:
+          condition:
+            and:
+              - lambda: |-
+                  size_t t = id(d2d_transport).active_index().value_or(0);
+                  return !id(d2d_tx_buf).empty() && (t == 0 || t == 2);
+              - wifi.connected:
+          then:
+            - udp.write:
+                id: d2d_udp
+                data: !lambda "return id(d2d_tx_buf);"
+      - if:
+          condition:
+            - lambda: |-
+                size_t t = id(d2d_transport).active_index().value_or(0);
+                return !id(d2d_tx_buf).empty() && (t == 1 || t == 2);
+          then:
+            - espnow.broadcast:
+                wait_for_sent: false
+                data: !lambda "return id(d2d_tx_buf);"
+
+  - id: d2d_send_packet
+    mode: queued
+    max_runs: 6
+    parameters:
+      msg_type: int
+      arg0: int
+      arg1: int
+    then:
+      - lambda: |-
+          size_t mode = id(d2d_mode).active_index().value_or(0);
+          size_t trigger = id(d2d_trigger).active_index().value_or(0);
+          bool d2d_active = (mode != 0) && (trigger == 0 || !id(ha_is_connected).state);
+          if (!d2d_active) {
+            id(d2d_tx_buf).clear();
+            return;
+          }
+          uint8_t mac[6];
+          get_mac_address_raw(mac);
+          id(d2d_tx_seq) = (uint8_t)(id(d2d_tx_seq) + 1);
+          uint8_t group_id = (uint8_t)clamp((int)roundf(id(d2d_group_id).state), 1, 255);
+          uint8_t frame[12] = {
+            0x4D, 0x4A, 0x01,
+            group_id,
+            mac[2], mac[3], mac[4], mac[5],
+            id(d2d_tx_seq),
+            (uint8_t)(msg_type & 0xFF),
+            (uint8_t)(arg0 & 0xFF),
+            (uint8_t)(arg1 & 0xFF)
+          };
+          // 16-bit folded FNV-1a integrity/authentication tag keyed with D2D Shared PIN
+          uint16_t pin = (uint16_t)clamp((int)roundf(id(d2d_pin).state), 0, 65535);
+          uint32_t h = 2166136261u;
+          for (int i = 0; i < 12; i++) {
+            h ^= frame[i];
+            h *= 16777619u;
+          }
+          h ^= (uint8_t)(pin >> 8);
+          h *= 16777619u;
+          h ^= (uint8_t)(pin & 0xFF);
+          h *= 16777619u;
+          uint16_t tag = (uint16_t)((h >> 16) ^ (h & 0xFFFF));
+
+          id(d2d_tx_buf).assign(frame, frame + 12);
+          id(d2d_tx_buf).push_back((uint8_t)(tag >> 8));
+          id(d2d_tx_buf).push_back((uint8_t)(tag & 0xFF));
+
+          const char *tname = (msg_type == 1) ? "TOGGLE" :
+                              (msg_type == 2) ? "STEP" :
+                              (msg_type == 3) ? "SET" :
+                              (msg_type == 4) ? "SYNC" :
+                              (msg_type == 5) ? "REQ" : "EVT";
+          char status[40];
+          snprintf(status, sizeof(status), "TX grp=%u %s (%d,%d)", group_id, tname, arg0, arg1);
+          id(d2d_last_activity).publish_state(status);
+          ESP_LOGD("d2d", "TX grp=%u seq=%u type=%d a0=%d a1=%d tag=%04X", group_id, id(d2d_tx_seq), msg_type, arg0, arg1, tag);
+      - if:
+          condition:
+            - lambda: "return !id(d2d_tx_buf).empty();"
+          then:
+            # 2x burst with identical seq improves broadcast reliability; receivers deduplicate on (sender, seq)
+            - script.execute: d2d_transmit_once
+            - delay: 25ms
+            - script.execute: d2d_transmit_once
+
+  - id: d2d_broadcast_state
+    then:
+      - lambda: |-
+          size_t mode = id(d2d_mode).active_index().value_or(0);
+          if (mode != 1 && mode != 3) return;
+          bool is_on = id(dimmer).remote_values.is_on();
+          int brightness_pct = (int)roundf(id(dimmer).remote_values.get_brightness() * 100.0f);
+          if (mode == 1 && id(smart_mode).state && id(ha_is_connected).state) {
+            is_on = id(last_smart_on);
+            brightness_pct = (int)roundf(id(last_smart_brightness) * 100.0f);
+          }
+          brightness_pct = clamp(brightness_pct, 0, 100);
+          // 3-Way Primary broadcasts STATE_SYNC (4); Synced Peer broadcasts CMD_SET_STATE (3)
+          int msg_type = (mode == 1) ? 4 : 3;
+          id(d2d_send_packet).execute(msg_type, is_on ? 1 : 0, brightness_pct);
+
+  - id: d2d_sync_on_ready
+    then:
+      - lambda: |-
+          if (!id(d2d_boot_ready)) return;
+          size_t mode = id(d2d_mode).active_index().value_or(0);
+          if (mode == 1) {
+            id(d2d_broadcast_state).execute();
+          } else if (mode == 2 || mode == 3) {
+            id(d2d_send_packet).execute(5, 0, 0);  // MSG_STATE_REQ
+          }
+
+  # transport: 1 = UDP, 2 = ESP-NOW
+  - id: d2d_handle_packet
+    mode: queued
+    max_runs: 6
+    parameters:
+      transport: int
+      group_id: int
+      sender_id: int
+      seq: int
+      msg_type: int
+      arg0: int
+      arg1: int
+      rx_tag: int
+    then:
+      - lambda: |-
+          size_t mode = id(d2d_mode).active_index().value_or(0);
+          size_t trigger = id(d2d_trigger).active_index().value_or(0);
+          size_t sel_transport = id(d2d_transport).active_index().value_or(0);
+          bool ha_conn = id(ha_is_connected).state;
+
+          // Gate on D2D mode & trigger policy
+          if (mode == 0) return;
+          if (trigger == 1 && ha_conn) return;
+
+          // Gate on selected transport (0=UDP, 1=ESP-NOW, 2=Both)
+          if (transport == 1 && sel_transport == 1) return;
+          if (transport == 2 && sel_transport == 0) return;
+
+          // Filter by Group ID
+          int my_group = clamp((int)roundf(id(d2d_group_id).state), 1, 255);
+          if (group_id != my_group) return;
+
+          // Ignore our own reflected broadcasts
+          uint8_t mac[6];
+          get_mac_address_raw(mac);
+          uint32_t my_id = ((uint32_t)mac[2] << 24) | ((uint32_t)mac[3] << 16) | ((uint32_t)mac[4] << 8) | mac[5];
+          uint32_t src_id = (uint32_t)sender_id;
+          if (src_id == my_id) return;
+
+          // Verify 16-bit keyed FNV-1a integrity/authentication tag
+          uint8_t frame[12] = {
+            0x4D, 0x4A, 0x01,
+            (uint8_t)(group_id & 0xFF),
+            (uint8_t)((src_id >> 24) & 0xFF),
+            (uint8_t)((src_id >> 16) & 0xFF),
+            (uint8_t)((src_id >> 8) & 0xFF),
+            (uint8_t)(src_id & 0xFF),
+            (uint8_t)(seq & 0xFF),
+            (uint8_t)(msg_type & 0xFF),
+            (uint8_t)(arg0 & 0xFF),
+            (uint8_t)(arg1 & 0xFF)
+          };
+          uint16_t pin = (uint16_t)clamp((int)roundf(id(d2d_pin).state), 0, 65535);
+          uint32_t h = 2166136261u;
+          for (int i = 0; i < 12; i++) {
+            h ^= frame[i];
+            h *= 16777619u;
+          }
+          h ^= (uint8_t)(pin >> 8);
+          h *= 16777619u;
+          h ^= (uint8_t)(pin & 0xFF);
+          h *= 16777619u;
+          uint16_t expected_tag = (uint16_t)((h >> 16) ^ (h & 0xFFFF));
+          if ((uint16_t)(rx_tag & 0xFFFF) != expected_tag) {
+            ESP_LOGW("d2d", "Dropped packet from %08X: PIN/tag mismatch", src_id);
+            id(d2d_last_activity).publish_state("RX DROPPED (PIN mismatch)");
+            return;
+          }
+
+          // Deduplicate packets (burst repeats & UDP + ESP-NOW)
+          uint32_t now = millis();
+          uint8_t seq_u8 = (uint8_t)(seq & 0xFF);
+          for (int i = 0; i < 4; i++) {
+            if (id(d2d_dedup_sender)[i] == src_id &&
+                id(d2d_dedup_seq)[i] == seq_u8 &&
+                (uint32_t)(now - id(d2d_dedup_time)[i]) < 1500) {
+              return;
+            }
+          }
+          uint8_t idx = id(d2d_dedup_idx) % 4;
+          id(d2d_dedup_sender)[idx] = src_id;
+          id(d2d_dedup_seq)[idx] = seq_u8;
+          id(d2d_dedup_time)[idx] = now;
+          id(d2d_dedup_idx) = (uint8_t)((idx + 1) % 4);
+
+          const char *tr_name = (transport == 1) ? "UDP" : "ESPNOW";
+          const char *tname = (msg_type == 1) ? "TOGGLE" :
+                              (msg_type == 2) ? "STEP" :
+                              (msg_type == 3) ? "SET" :
+                              (msg_type == 4) ? "SYNC" :
+                              (msg_type == 5) ? "REQ" : "EVT";
+          char status[44];
+          snprintf(status, sizeof(status), "RX %s grp=%d %s (%d,%d)", tr_name, group_id, tname, arg0, arg1);
+          id(d2d_last_activity).publish_state(status);
+          ESP_LOGD("d2d", "RX[%s] grp=%d src=%08X seq=%u type=%d a0=%d a1=%d",
+                   tr_name, group_id, src_id, seq_u8, msg_type, arg0, arg1);
+
+          // ---- Mode 1: 3-Way Primary (owns physical load) ----
+          if (mode == 1) {
+            if (msg_type == 5) {
+              // STATE_REQ -> reply with current state so Remotes sync LEDs
+              id(d2d_broadcast_state).execute();
+              return;
+            }
+            if (id(smart_mode).state && ha_conn) {
+              // Keep smart bulb relay powered when HA is online
+              return;
+            }
+            if (msg_type == 1) {
+              id(dimmer).toggle().perform();
+            } else if (msg_type == 2) {
+              int8_t step_pct = (int8_t)(arg0 & 0xFF);
+              id(adjust_dimmer).execute(step_pct / 100.0f);
+            } else if (msg_type == 3) {
+              if (arg0 == 0) {
+                id(dimmer).turn_off().perform();
+              } else {
+                auto call = id(dimmer).turn_on();
+                call.set_brightness(clamp(arg1 / 100.0f, 0.01f, 1.0f));
+                call.perform();
+              }
+            }
+            return;
+          }
+
+          // ---- Mode 2: 3-Way Remote (no load; LEDs mirror Primary) ----
+          if (mode == 2) {
+            if (msg_type == 4) {
+              bool is_on = (arg0 != 0);
+              float val = clamp(arg1 / 100.0f, 0.0f, 1.0f);
+              id(set_indicator_leds).execute(is_on, val);
+            }
+            return;
+          }
+
+          // ---- Mode 3: Synced Peer (all peers mirror dimmer state) ----
+          if (mode == 3) {
+            if (msg_type == 5) {
+              id(d2d_broadcast_state).execute();
+              return;
+            }
+            if (id(smart_mode).state && ha_conn) {
+              return;
+            }
+            if (msg_type == 3) {
+              if (arg0 == 0) {
+                if (id(dimmer).remote_values.is_on()) {
+                  id(d2d_applying_remote) = true;
+                  id(dimmer).turn_off().perform();
+                  id(d2d_applying_remote) = false;
+                }
+              } else {
+                float target_b = clamp(arg1 / 100.0f, 0.01f, 1.0f);
+                bool cur_on = id(dimmer).remote_values.is_on();
+                float cur_b = id(dimmer).remote_values.get_brightness();
+                if (!cur_on || fabsf(cur_b - target_b) > 0.015f) {
+                  id(d2d_applying_remote) = true;
+                  auto call = id(dimmer).turn_on();
+                  call.set_brightness(target_b);
+                  call.perform();
+                  id(d2d_applying_remote) = false;
+                }
+              }
+            }
+          }
+
 light:
   - platform: status_led
     id: ledred
@@ -184,14 +820,30 @@ light:
     output: pwm
     default_transition_length: ${no_delay}
     gamma_correct: "${gamma_correct}"
+    web_server:
+      sorting_group_id: group_controls
+      sorting_weight: 10
     on_state:
       then:
         - script.execute: update_indicator_leds
+        - if:
+            condition:
+              - lambda: "return id(d2d_boot_ready) && !id(d2d_applying_remote);"
+            then:
+              - script.execute: d2d_broadcast_state
 
 binary_sensor:
   - platform: status
     id: ha_is_connected
     internal: true
+    on_release:
+      then:
+        # When HA disconnects in Offline Only mode, immediately sync D2D group state
+        - if:
+            condition:
+              - lambda: "return id(d2d_boot_ready) && id(d2d_trigger).active_index().value_or(0) == 1;"
+            then:
+              - script.execute: d2d_sync_on_ready
 
   ###########################################
   ##              Main Button              ##
@@ -214,8 +866,7 @@ binary_sensor:
         then:
           - if:
               condition:
-                - lambda: |-
-                    return id(ha_is_connected).state;
+                - lambda: "return id(ha_is_connected).state;"
               then:
                 - homeassistant.event:
                     event: esphome.mj_sd01_button_event
@@ -223,13 +874,10 @@ binary_sensor:
                       device: ${device_name}
                       button: main
                       action: click
-                - if:
-                    condition:
-                      - switch.is_off: smart_mode
-                    then:
-                      - light.toggle: dimmer
-              else:
-                - light.toggle: dimmer
+          - script.execute:
+              id: handle_button_action
+              action_type: 1
+              val: 0
 
       - timing:
           - ON for at most 500ms
@@ -239,8 +887,7 @@ binary_sensor:
         then:
           - if:
               condition:
-                - lambda: |-
-                    return id(ha_is_connected).state;
+                - lambda: "return id(ha_is_connected).state;"
               then:
                 - homeassistant.event:
                     event: esphome.mj_sd01_button_event
@@ -248,17 +895,10 @@ binary_sensor:
                       device: ${device_name}
                       button: main
                       action: double_click
-                - if:
-                    condition:
-                      - switch.is_off: smart_mode
-                    then:
-                      - light.turn_on:
-                          id: dimmer
-                          brightness: 1.0
-              else:
-                - light.turn_on:
-                    id: dimmer
-                    brightness: 1.0
+          - script.execute:
+              id: handle_button_action
+              action_type: 3
+              val: 100
 
       - timing:
           - ON for at most 500ms
@@ -270,8 +910,7 @@ binary_sensor:
         then:
           - if:
               condition:
-                - lambda: |-
-                    return id(ha_is_connected).state;
+                - lambda: "return id(ha_is_connected).state;"
               then:
                 - homeassistant.event:
                     event: esphome.mj_sd01_button_event
@@ -301,8 +940,7 @@ binary_sensor:
         then:
           - if:
               condition:
-                - lambda: |-
-                    return id(ha_is_connected).state;
+                - lambda: "return id(ha_is_connected).state;"
               then:
                 - homeassistant.event:
                     event: esphome.mj_sd01_button_event
@@ -310,17 +948,10 @@ binary_sensor:
                       device: ${device_name}
                       button: down
                       action: click
-                - if:
-                    condition:
-                      - switch.is_off: smart_mode
-                    then:
-                      - script.execute:
-                          id: adjust_dimmer
-                          step: -0.1
-              else:
-                - script.execute:
-                    id: adjust_dimmer
-                    step: -0.1
+          - script.execute:
+              id: handle_button_action
+              action_type: 2
+              val: -10
 
       - timing:
           - ON for at most 500ms
@@ -330,8 +961,7 @@ binary_sensor:
         then:
           - if:
               condition:
-                - lambda: |-
-                    return id(ha_is_connected).state;
+                - lambda: "return id(ha_is_connected).state;"
               then:
                 - homeassistant.event:
                     event: esphome.mj_sd01_button_event
@@ -339,17 +969,10 @@ binary_sensor:
                       device: ${device_name}
                       button: down
                       action: double_click
-                - if:
-                    condition:
-                      - switch.is_off: smart_mode
-                    then:
-                      - light.turn_on:
-                          id: dimmer
-                          brightness: 0.01
-              else:
-                - light.turn_on:
-                    id: dimmer
-                    brightness: 0.01
+          - script.execute:
+              id: handle_button_action
+              action_type: 3
+              val: 1
 
       - timing:
           - ON for at most 500ms
@@ -361,8 +984,7 @@ binary_sensor:
         then:
           - if:
               condition:
-                - lambda: |-
-                    return id(ha_is_connected).state;
+                - lambda: "return id(ha_is_connected).state;"
               then:
                 - homeassistant.event:
                     event: esphome.mj_sd01_button_event
@@ -380,8 +1002,7 @@ binary_sensor:
             then:
               - if:
                   condition:
-                    - lambda: |-
-                        return id(ha_is_connected).state;
+                    - lambda: "return id(ha_is_connected).state;"
                   then:
                     - homeassistant.event:
                         event: esphome.mj_sd01_button_event
@@ -389,17 +1010,10 @@ binary_sensor:
                           device: ${device_name}
                           button: down
                           action: hold
-                    - if:
-                        condition:
-                          - switch.is_off: smart_mode
-                        then:
-                          - script.execute:
-                              id: adjust_dimmer
-                              step: -0.05
-                  else:
-                    - script.execute:
-                        id: adjust_dimmer
-                        step: -0.05
+              - script.execute:
+                  id: handle_button_action
+                  action_type: 2
+                  val: -5
               - delay: 200ms
 
   ###########################################
@@ -423,8 +1037,7 @@ binary_sensor:
         then:
           - if:
               condition:
-                - lambda: |-
-                    return id(ha_is_connected).state;
+                - lambda: "return id(ha_is_connected).state;"
               then:
                 - homeassistant.event:
                     event: esphome.mj_sd01_button_event
@@ -432,17 +1045,10 @@ binary_sensor:
                       device: ${device_name}
                       button: up
                       action: click
-                - if:
-                    condition:
-                      - switch.is_off: smart_mode
-                    then:
-                      - script.execute:
-                          id: adjust_dimmer
-                          step: 0.1
-              else:
-                - script.execute:
-                    id: adjust_dimmer
-                    step: 0.1
+          - script.execute:
+              id: handle_button_action
+              action_type: 2
+              val: 10
 
       - timing:
           - ON for at most 500ms
@@ -452,8 +1058,7 @@ binary_sensor:
         then:
           - if:
               condition:
-                - lambda: |-
-                    return id(ha_is_connected).state;
+                - lambda: "return id(ha_is_connected).state;"
               then:
                 - homeassistant.event:
                     event: esphome.mj_sd01_button_event
@@ -461,17 +1066,10 @@ binary_sensor:
                       device: ${device_name}
                       button: up
                       action: double_click
-                - if:
-                    condition:
-                      - switch.is_off: smart_mode
-                    then:
-                      - light.turn_on:
-                          id: dimmer
-                          brightness: 1.0
-              else:
-                - light.turn_on:
-                    id: dimmer
-                    brightness: 1.0
+          - script.execute:
+              id: handle_button_action
+              action_type: 3
+              val: 100
 
       - timing:
           - ON for at most 500ms
@@ -483,8 +1081,7 @@ binary_sensor:
         then:
           - if:
               condition:
-                - lambda: |-
-                    return id(ha_is_connected).state;
+                - lambda: "return id(ha_is_connected).state;"
               then:
                 - homeassistant.event:
                     event: esphome.mj_sd01_button_event
@@ -502,8 +1099,7 @@ binary_sensor:
             then:
               - if:
                   condition:
-                    - lambda: |-
-                        return id(ha_is_connected).state;
+                    - lambda: "return id(ha_is_connected).state;"
                   then:
                     - homeassistant.event:
                         event: esphome.mj_sd01_button_event
@@ -511,15 +1107,8 @@ binary_sensor:
                           device: ${device_name}
                           button: up
                           action: hold
-                    - if:
-                        condition:
-                          - switch.is_off: smart_mode
-                        then:
-                          - script.execute:
-                              id: adjust_dimmer
-                              step: 0.05
-                  else:
-                    - script.execute:
-                        id: adjust_dimmer
-                        step: 0.05
+              - script.execute:
+                  id: handle_button_action
+                  action_type: 2
+                  val: 5
               - delay: 200ms
