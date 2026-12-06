@@ -206,11 +206,19 @@ spec:
     service:
       jellyfin:
         controller: jellyfin
+        ipFamilyPolicy: PreferDualStack
+        ipFamilies:
+          - IPv4
+          - IPv6
         ports:
           http:
             port: 8096
       vue:
         controller: vue
+        ipFamilyPolicy: PreferDualStack
+        ipFamilies:
+          - IPv4
+          - IPv6
         ports:
           http:
             port: 80
