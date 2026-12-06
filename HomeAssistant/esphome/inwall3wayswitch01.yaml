@@ -1,0 +1,27 @@
+substitutions:
+  device_name: inwall3wayswitch01
+  friendly_name: "In-Wall 3-Way Switch 01"
+  device_description: "Martin Jerry MJ-ST01 3-Way Primary Switch"
+  wifi_ssid: !secret wifissid
+  wifi_password: !secret wifipass
+  wifi_domain: !secret domain
+  api_encryption_key: !secret api_encryption_key
+
+packages:
+  mj_st01:
+    url: https://github.com/dcplaya/home-ops
+    ref: main
+    files: [ESPHomeConfigs/martin_jerry_st01.yaml]
+    refresh: 0d
+
+select:
+  - id: !extend d2d_mode
+    initial_option: "3-Way Primary"
+  - id: !extend d2d_transport
+    initial_option: "UDP + ESP-NOW"
+
+number:
+  - id: !extend d2d_group_id
+    initial_value: 1
+  - id: !extend d2d_pin
+    initial_value: 1234

@@ -1,0 +1,1868 @@
+{
+  "decluttering_templates": {
+    "garage-cover": {
+      "card": {
+        "attribute": "current_position",
+        "card_type": "cover",
+        "entity": "[[entity]]",
+        "icon_close": "[[icon_closed]]",
+        "icon_open": "[[icon_open]]",
+        "name": "[[display_name]]",
+        "show_attribute": true,
+        "show_last_changed": true,
+        "show_state": true,
+        "styles": ".bubble-open {\n  pointer-events: ${hass.states['[[entity]]'].attributes.current_position >= '100' ? 'none' : ''} !important;\n  opacity: ${hass.states['[[entity]]'].attributes.current_position >= '100' ? '0.25' : ''} !important;\n}\n.bubble-close {\n  pointer-events: ${hass.states['[[entity]]'].attributes.current_position > '0' ? '' : 'none'} !important;\n  opacity: ${hass.states['[[entity]]'].attributes.current_position > '0' ? '' : '0.25'} !important;\n}\n.bubble-stop {\n  pointer-events: ${hass.states['[[entity]]'].state === 'closing' ? '' : (hass.states['[[entity]]'].state === 'opening' ? '' : 'none')} !important;\n  opacity: ${hass.states['[[entity]]'].state === 'closing' ? '1' : (hass.states['[[entity]]'].state === 'opening' ? '1' : '0.25')} !important;\n}\n",
+        "type": "custom:bubble-card"
+      }
+    },
+    "lights-color": {
+      "card": {
+        "attribute": "brightness",
+        "button_type": "slider",
+        "card_layout": "large",
+        "card_type": "button",
+        "entity": "[[entity]]",
+        "icon": "[[icon_main]]",
+        "name": "[[display_name]]",
+        "show_attribute": true,
+        "show_state": true,
+        "styles": "${subButtonIcon[0].setAttribute(\"icon\", hass.states['[[entity]]'].state === 'off' ? '[[icon_on]]' : '[[icon_off]]')}\n",
+        "sub_button": [
+          {
+            "hold_action": {
+              "action": "more-info"
+            },
+            "icon": "[[icon_off]]",
+            "name": "Toggle Light",
+            "tap_action": {
+              "action": "toggle"
+            }
+          }
+        ],
+        "type": "custom:bubble-card"
+      }
+    },
+    "lights-no-dim": {
+      "card": {
+        "button_type": "switch",
+        "card_layout": "large",
+        "card_type": "button",
+        "entity": "[[entity]]",
+        "icon": "[[icon_main]]",
+        "name": "[[display_name]]",
+        "show_attribute": false,
+        "show_state": true,
+        "type": "custom:bubble-card"
+      }
+    },
+    "vacuum-card": {
+      "card": {
+        "button_action": {
+          "tap_action": {
+            "action": "more-info"
+          }
+        },
+        "button_type": "switch",
+        "card_type": "button",
+        "entity": "[[entity]]",
+        "icon": "mdi:robot-vacuum",
+        "name": "[[display_name]]",
+        "show_last_changed": true,
+        "show_state": true,
+        "styles": ".bubble-button-card-container {\n  background: ${state === 'error' ? 'rgb(200, 80, 40)' : ''} !important;\n}\n${subButtonIcon[0].setAttribute(\"icon\", hass.states['[[entity]]'].attributes.battery_icon)}\n.bubble-sub-button-2 {\n  display: ${hass.states['[[entity]]'].state === 'docked' ? '' : 'none'} !important;\n  pointer-events: ${hass.states['[[entity]]'].state === 'docked' ? '' : 'none'} !important;\n  opacity: ${hass.states['[[entity]]'].state === 'docked' ? '1' : '0.25'} !important;\n}\n",
+        "sub_button": [
+          {
+            "attribute": "battery_level",
+            "icon": "mdi:battery",
+            "name": "Battery",
+            "show_attribute": true,
+            "show_background": false,
+            "show_icon": true,
+            "show_name": false
+          },
+          {
+            "icon": "mdi:trash-can",
+            "name": "Empty Bin",
+            "tap_action": {
+              "action": "perform-action",
+              "data": {
+                "payload": "PERFORM",
+                "topic": "valetudo/vacuum01/AutoEmptyDockManualTriggerCapability/trigger/set"
+              },
+              "perform_action": "mqtt.publish"
+            }
+          },
+          {
+            "icon": "mdi:home",
+            "name": "Return to dock",
+            "show_background": false,
+            "tap_action": {
+              "action": "perform-action",
+              "perform_action": "vacuum.return_to_base",
+              "target": {
+                "entity_id": "[[entity]]"
+              }
+            }
+          },
+          {
+            "icon": "mdi:pause",
+            "name": "Pause",
+            "show_background": false,
+            "tap_action": {
+              "action": "perform-action",
+              "perform_action": "vacuum.pause",
+              "target": {
+                "entity_id": "[[entity]]"
+              }
+            }
+          },
+          {
+            "icon": "mdi:play",
+            "name": "Start",
+            "tap_action": {
+              "action": "perform-action",
+              "perform_action": "vacuum.start",
+              "target": {
+                "entity_id": "[[entity]]"
+              }
+            }
+          }
+        ],
+        "tap_action": {
+          "action": "more-info"
+        },
+        "type": "custom:bubble-card"
+      }
+    },
+    "washer-dryer-card": {
+      "card": {
+        "button_type": "name",
+        "card_layout": "large-2-rows",
+        "card_type": "button",
+        "entity": "[[washer_state]]",
+        "icon": "mdi:washing-machine",
+        "name": "[[display_name]]",
+        "show_icon": false,
+        "show_last_changed": false,
+        "show_name": false,
+        "show_state": false,
+        "styles": ".card-content {\n  width: 100%;\n  margin: 0 !important;\n}\n.rows-2 .bubble-sub-button-container {\n  width: 100%;\n  justify-content: space-between !important;\n}\n.bubble-sub-button-icon {\n  --mdc-icon-size: inherit !important;\n}\n${card.querySelector('.bubble-sub-button-1').querySelector('.bubble-sub-button-name-container').innerText = \"Washer Status \u00b7 \" + (hass.states['[[washer_state]]'].state === 'stop' ? 'Stopped' : (hass.states['[[washer_state]]'].state === 'run' ? 'Running' : hass.states['[[washer_state]]'].state))}\n${card.querySelector('.bubble-sub-button-3').querySelector('.bubble-sub-button-name-container').innerText = \"Dryer Status \u00b7 \" + (hass.states['[[dryer_state]]'].state === 'stop' ? 'Stopped' : (hass.states['[[dryer_state]]'].state === 'run' ? 'Running' : hass.states['[[dryer_state]]'].state))}\n",
+        "sub_button": [
+          {
+            "double_tap_action": {
+              "action": "none"
+            },
+            "entity": "[[washer_state]]",
+            "hold_action": {
+              "action": "none"
+            },
+            "icon": "mdi:washing-machine",
+            "name": "Washer Status",
+            "show_background": false,
+            "show_icon": true,
+            "show_name": true,
+            "show_state": true,
+            "tap_action": {
+              "action": "none"
+            }
+          },
+          {
+            "double_tap_action": {
+              "action": "none"
+            },
+            "entity": "[[washer_remaining_time]]",
+            "hold_action": {
+              "action": "none"
+            },
+            "icon": "mdi:clock",
+            "name": "Washer Time Remaining",
+            "show_background": false,
+            "show_icon": true,
+            "show_name": false,
+            "show_state": true,
+            "tap_action": {
+              "action": "none"
+            }
+          },
+          {
+            "double_tap_action": {
+              "action": "none"
+            },
+            "entity": "[[dryer_state]]",
+            "hold_action": {
+              "action": "none"
+            },
+            "icon": "mdi:tumble-dryer",
+            "name": "Dryer Status",
+            "show_background": false,
+            "show_icon": true,
+            "show_name": true,
+            "show_state": true,
+            "tap_action": {
+              "action": "none"
+            }
+          },
+          {
+            "double_tap_action": {
+              "action": "none"
+            },
+            "entity": "[[dryer_remaining_time]]",
+            "hold_action": {
+              "action": "none"
+            },
+            "icon": "mdi:clock",
+            "name": "Dryer Time Remaining",
+            "show_background": false,
+            "show_icon": true,
+            "show_name": false,
+            "show_state": true,
+            "tap_action": {
+              "action": "none"
+            }
+          }
+        ],
+        "type": "custom:bubble-card"
+      },
+      "default": [
+        {
+          "display_name": "Washer / Dryer"
+        },
+        {
+          "washer_state": "sensor.washer_machine_state"
+        },
+        {
+          "washer_remaining_time": "sensor.washer_completion_time"
+        },
+        {
+          "dryer_state": "sensor.dryer_machine_state"
+        },
+        {
+          "dryer_remaining_time": "sensor.dryer_completion_time"
+        }
+      ]
+    }
+  },
+  "views": [
+    {
+      "background": {
+        "image": "/api/image/serve/37c473f5e7c26f13ec14d8ab989de119/original"
+      },
+      "badges": [
+        {
+          "display_type": "complete",
+          "entity": "person.drew_carpenter",
+          "name": "Drew",
+          "show_entity_picture": true,
+          "state_content": "state",
+          "type": "entity"
+        },
+        {
+          "display_type": "complete",
+          "entity": "person.cara_shultz",
+          "name": "Cara",
+          "show_entity_picture": true,
+          "state_content": "state",
+          "type": "entity"
+        }
+      ],
+      "card_layout": "large-2-rows",
+      "cards": [],
+      "icon": "mdi:home",
+      "max_columns": 2,
+      "path": "home",
+      "sections": [
+        {
+          "cards": [
+            {
+              "card": {
+                "content": "<ha-alert alert-type=\"warning\" title=\"Arnold Needs an Update!\"> A new Valetudo firmware version is available on GitHub. Remember to install updates sequentially! </ha-alert>\n",
+                "type": "markdown"
+              },
+              "conditions": [
+                {
+                  "condition": "state",
+                  "entity": "input_boolean.valetudo_update_pending",
+                  "state": "on"
+                }
+              ],
+              "type": "conditional"
+            },
+            {
+              "template": "vacuum-card",
+              "type": "custom:decluttering-card",
+              "variables": [
+                {
+                  "display_name": "Arnold"
+                },
+                {
+                  "entity": "vacuum.valetudo_vacuum01"
+                }
+              ]
+            },
+            {
+              "template": "washer-dryer-card",
+              "type": "custom:decluttering-card"
+            },
+            {
+              "attribute": "hvac_action",
+              "card_layout": "large",
+              "card_type": "climate",
+              "entity": "climate.nest_thermostat",
+              "name": "Hayward House",
+              "show_attribute": true,
+              "show_state": true,
+              "sub_button": [
+                {
+                  "name": "HVAC modes menu",
+                  "select_attribute": "hvac_modes",
+                  "show_arrow": false,
+                  "state_background": false
+                }
+              ],
+              "type": "custom:bubble-card"
+            }
+          ],
+          "type": "grid"
+        },
+        {
+          "cards": [
+            {
+              "10_icon": "mdi:garage",
+              "10_link": "#garage",
+              "10_name": "Garage",
+              "10_pir_sensor": "cover.garagedoor_door",
+              "11_icon": "mdi:map-marker",
+              "11_link": "#hallway",
+              "11_name": "Hallway",
+              "11_pir_sensor": "light.grouphallwaylights",
+              "1_icon": "mdi:sofa",
+              "1_link": "#livingRoom",
+              "1_name": "Living Room",
+              "1_pir_sensor": "light.grouplivingroomlights",
+              "2_icon": "mdi:toaster-oven",
+              "2_link": "#kitchen",
+              "2_name": "Kitchen",
+              "2_pir_sensor": "light.groupkitchenlights",
+              "3_icon": "mdi:bed",
+              "3_link": "#masterBedroom",
+              "3_name": "Master Bedroom",
+              "3_pir_sensor": "light.groupmasterbedroomlights",
+              "4_icon": "mdi:toilet",
+              "4_link": "#masterBathroom",
+              "4_name": "Master Bathroom",
+              "4_pir_sensor": "light.groupmasterbathroomlights",
+              "5_icon": "mdi:toilet",
+              "5_link": "#guestBathroom",
+              "5_name": "Guest Bathroom",
+              "5_pir_sensor": "light.groupbathroomlights",
+              "6_icon": "mdi:bed",
+              "6_link": "#guestBedroom01",
+              "6_name": "Bedroom / Office",
+              "6_pir_sensor": "light.groupnorthbedroomlights",
+              "7_icon": "mdi:bunk-bed",
+              "7_link": "#guestBedroom02",
+              "7_name": "Guest Bedroom 2",
+              "7_pir_sensor": "light.groupsouthbedroomlights",
+              "8_icon": "mdi:nature",
+              "8_link": "#outdoors",
+              "8_name": "Outdoors",
+              "8_pir_sensor": "light.groupoutsidelights",
+              "9_icon": "mdi:table",
+              "9_link": "#diningRoom",
+              "9_name": "Dining Room",
+              "9_pir_sensor": "light.groupdiningroomlights",
+              "auto_order": true,
+              "card_type": "horizontal-buttons-stack",
+              "hide_gradient": true,
+              "highlight_current_view": true,
+              "styles": ".horizontal-buttons-stack-card {\n  /*move up becauas iphones display the bar too low*/\n  bottom: 50px !important;\n  opacity: 1 !important;\n}\n.horizontal-buttons-stack-container {\n  opacity: 0.75 !important;\n}\n/* Selector for the '#livingRoom' button  */\n.livingRoom {\n  opacity: 1 !important;\n}\n.livingRoom > .background-color {\n  background-color: ${hass.states['light.grouplivingroomlights'].state === 'on' ? 'green' : ''} !important;\n}\n/* Selector for the '#kitchen' button  */\n.kitchen {\n  opacity: 1 !important;\n}\n.kitchen > .background-color {\n  background-color: ${hass.states['light.groupkitchenlights'].state === 'on' ? 'green' : ''} !important;\n}\n/* Selector for the '#masterBedroom' button  */\n.masterBedroom {\n  opacity: 1 !important;\n}\n.masterBedroom > .background-color {\n  background-color: ${hass.states['light.groupmasterbedroomlights'].state === 'on' ? 'green' : ''} !important;\n}\n/* Selector for the '#masterBathroom' button  */\n.masterBathroom {\n  opacity: 1 !important;\n}\n.masterBathroom > .background-color {\n  background-color: ${hass.states['light.groupmasterbathroomlights'].state === 'on' ? 'green' : ''} !important;\n}\n/* Selector for the '#guestBathroom' button  */\n.guestBathroom {\n  opacity: 1 !important;\n}\n.guestBathroom > .background-color {\n  background-color: ${hass.states['light.groupbathroomlights'].state === 'on' ? 'green' : ''} !important;\n}\n/* Selector for the '#guestBedroom01' button  */\n.guestBedroom01 {\n  opacity: 1 !important;\n}\n.guestBedroom01 > .background-color {\n  background-color: ${hass.states['light.groupnorthbedroomlights'].state === 'on' ? 'green' : ''} !important;\n}\n/* Selector for the '#guestBedroom02' button  */\n.guestBedroom02 {\n  opacity: 1 !important;\n}\n.guestBedroom02 > .background-color {\n  background-color: ${hass.states['light.groupsouthbedroomlights'].state === 'on' ? 'green' : ''} !important;\n}\n/* Selector for the '#outdoors' button  */\n.outdoors {\n  opacity: 1 !important;\n}\n.outdoors > .background-color {\n  background-color: ${hass.states['light.groupoutsidelights'].state === 'on' ? 'green' : ''} !important;\n}\n/* Selector for the '#diningRoom' button  */\n.diningRoom {\n  opacity: 1 !important;\n}\n.diningRoom > .background-color {\n  background-color: ${hass.states['light.groupdiningroomlights'].state === 'on' ? 'green' : ''} !important;\n}\n/* Selector for the '#garage' button  */\n.garage {\n  opacity: 1 !important;\n}\n.garage > .background-color {\n  background-color: ${hass.states['cover.garagedoor_door'].state !== 'closed' ? 'red' : ''} !important;\n}\n/* Selector for the '#hallway' button  */\n.hallway {\n  opacity: 1 !important;\n}\n.hallway > .background-color {\n  background-color: ${hass.states['light.grouphallwaylights'].state == 'on' ? 'green' : ''} !important;\n}\n",
+              "type": "custom:bubble-card",
+              "width_desktop": "200%"
+            }
+          ],
+          "type": "grid"
+        },
+        {
+          "cards": [
+            {
+              "attribute": "brightness",
+              "card_type": "pop-up",
+              "cards": [
+                {
+                  "template": "lights-color",
+                  "type": "custom:decluttering-card",
+                  "variables": [
+                    {
+                      "display_name": "Can Lights"
+                    },
+                    {
+                      "entity": "light.grouplivingroomcanlights"
+                    },
+                    {
+                      "icon_main": "mdi:light-recessed"
+                    },
+                    {
+                      "icon_off": "mdi:lightbulb-off-outline"
+                    },
+                    {
+                      "icon_on": "mdi:lightbulb-outline"
+                    }
+                  ]
+                },
+                {
+                  "attribute": "percentage",
+                  "button_type": "switch",
+                  "card_type": "button",
+                  "entity": "fan.living_room_fan_light_fan",
+                  "hold_action": {
+                    "action": "more-info"
+                  },
+                  "icon": "mdi:fan",
+                  "name": "Fan",
+                  "show_attribute": true,
+                  "show_state": true,
+                  "styles": ".bubble-icon {\n  animation: ${hass.states['fan.living_room_fan_light_fan'].state === 'on' ? 'slow-rotate 2s linear infinite' : ''};\n}\n@keyframes slow-rotate {\n  0% { transform: rotate(0deg); }\n  100% { transform: rotate(360deg); }\n}\n.bubble-sub-button-1 {\n  display: ${hass.states['fan.living_room_fan_light_fan'].state === 'on' ? '' : 'none'} !important;\n}\n.bubble-sub-button-1 > ha-icon {\n  color: ${hass.states['fan.living_room_fan_light_fan'].attributes.percentage >= 33 ? 'blue' : 'red'} !important;\n}\n.bubble-sub-button-2 {\n  display: ${hass.states['fan.living_room_fan_light_fan'].state === 'on' ? '' : 'none'} !important;\n}\n.bubble-sub-button-2 > ha-icon {\n  color: ${hass.states['fan.living_room_fan_light_fan'].attributes.percentage >= 66 ? 'blue' : 'red'} !important;\n}\n.bubble-sub-button-3 {\n  display: ${hass.states['fan.living_room_fan_light_fan'].state === 'on' ? '' : 'none'} !important;\n}\n.bubble-sub-button-3 > ha-icon {\n  color: ${hass.states['fan.living_room_fan_light_fan'].attributes.percentage >= 100 ? 'blue' : 'red'} !important;\n}\n",
+                  "sub_button": [
+                    {
+                      "icon": "mdi:fan-speed-1",
+                      "name": "Low Speed",
+                      "tap_action": {
+                        "action": "perform-action",
+                        "data": {
+                          "percentage": 33
+                        },
+                        "perform_action": "fan.set_percentage",
+                        "target": {
+                          "entity_id": "fan.living_room_fan_light_fan"
+                        }
+                      }
+                    },
+                    {
+                      "icon": "mdi:fan-speed-2",
+                      "name": "Medium Speed",
+                      "tap_action": {
+                        "action": "perform-action",
+                        "data": {
+                          "percentage": 66
+                        },
+                        "perform_action": "fan.set_percentage",
+                        "target": {
+                          "entity_id": "fan.living_room_fan_light_fan"
+                        }
+                      }
+                    },
+                    {
+                      "icon": "mdi:fan-speed-3",
+                      "name": "High Speed",
+                      "tap_action": {
+                        "action": "perform-action",
+                        "data": {
+                          "percentage": 100
+                        },
+                        "perform_action": "fan.set_percentage",
+                        "target": {
+                          "entity_id": "fan.living_room_fan_light_fan"
+                        }
+                      }
+                    }
+                  ],
+                  "tap_action": {
+                    "action": "toggle"
+                  },
+                  "type": "custom:bubble-card"
+                },
+                {
+                  "attribute": "brightness",
+                  "button_type": "switch",
+                  "card_type": "button",
+                  "entity": "light.living_room_fan_light_light",
+                  "hold_action": {
+                    "action": "more-info"
+                  },
+                  "icon": "mdi:ceiling-fan-light",
+                  "name": "Fan Light",
+                  "show_attribute": true,
+                  "show_state": true,
+                  "tap_action": {
+                    "action": "toggle"
+                  },
+                  "type": "custom:bubble-card"
+                }
+              ],
+              "close_by_clicking_outside": true,
+              "entity": "light.grouplivingroomlights",
+              "hash": "#livingRoom",
+              "icon": "mdi:sofa",
+              "name": "Living Room",
+              "popup_mode": "fit-content",
+              "show_attribute": true,
+              "show_last_changed": true,
+              "show_state": true,
+              "styles": ".pop-up {\n  padding-bottom: 120px !important;\n}\n",
+              "type": "custom:bubble-card"
+            },
+            {
+              "attribute": "brightness",
+              "card_type": "pop-up",
+              "cards": [
+                {
+                  "template": "lights-color",
+                  "type": "custom:decluttering-card",
+                  "variables": [
+                    {
+                      "display_name": "Lights"
+                    },
+                    {
+                      "entity": "light.groupkitchenlights"
+                    },
+                    {
+                      "icon_main": "mdi:ceiling-light-multiple"
+                    },
+                    {
+                      "icon_off": "mdi:lightbulb-off-outline"
+                    },
+                    {
+                      "icon_on": "mdi:lightbulb-outline"
+                    }
+                  ]
+                }
+              ],
+              "close_by_clicking_outside": true,
+              "entity": "light.groupkitchenlights",
+              "hash": "#kitchen",
+              "icon": "mdi:toaster-oven",
+              "name": "Kitchen",
+              "popup_mode": "fit-content",
+              "show_attribute": true,
+              "show_last_changed": true,
+              "show_state": true,
+              "styles": ".pop-up {\n  padding-bottom: 120px !important;\n}\n",
+              "type": "custom:bubble-card"
+            },
+            {
+              "attribute": "brightness",
+              "card_type": "pop-up",
+              "cards": [
+                {
+                  "template": "lights-color",
+                  "type": "custom:decluttering-card",
+                  "variables": [
+                    {
+                      "display_name": "Lights"
+                    },
+                    {
+                      "entity": "light.groupmasterbedroomlights"
+                    },
+                    {
+                      "icon_main": "mdi:track-light"
+                    },
+                    {
+                      "icon_off": "mdi:lightbulb-off-outline"
+                    },
+                    {
+                      "icon_on": "mdi:lightbulb-outline"
+                    }
+                  ]
+                }
+              ],
+              "close_by_clicking_outside": true,
+              "entity": "light.groupmasterbedroomlights",
+              "hash": "#masterBedroom",
+              "icon": "mdi:track-light",
+              "name": "Master Bedroom",
+              "popup_mode": "fit-content",
+              "show_attribute": true,
+              "show_last_changed": true,
+              "show_state": true,
+              "styles": ".pop-up {\n  padding-bottom: 120px !important;\n}\n",
+              "type": "custom:bubble-card"
+            },
+            {
+              "attribute": "brightness",
+              "card_type": "pop-up",
+              "cards": [
+                {
+                  "template": "lights-color",
+                  "type": "custom:decluttering-card",
+                  "variables": [
+                    {
+                      "display_name": "Lights"
+                    },
+                    {
+                      "entity": "light.groupmasterbathroomlights"
+                    },
+                    {
+                      "icon_main": "mdi:track-light"
+                    },
+                    {
+                      "icon_off": "mdi:lightbulb-off-outline"
+                    },
+                    {
+                      "icon_on": "mdi:lightbulb-outline"
+                    }
+                  ]
+                }
+              ],
+              "close_by_clicking_outside": true,
+              "entity": "light.groupmasterbathroomlights",
+              "hash": "#masterBathroom",
+              "icon": "mdi:vanity-light",
+              "name": "Master Bathroom",
+              "popup_mode": "fit-content",
+              "show_attribute": true,
+              "show_last_changed": true,
+              "show_state": true,
+              "styles": ".pop-up {\n  padding-bottom: 120px !important;\n}\n",
+              "type": "custom:bubble-card"
+            },
+            {
+              "attribute": "brightness",
+              "card_type": "pop-up",
+              "cards": [
+                {
+                  "template": "lights-color",
+                  "type": "custom:decluttering-card",
+                  "variables": [
+                    {
+                      "display_name": "Lights"
+                    },
+                    {
+                      "entity": "light.groupnorthbedroomlights"
+                    },
+                    {
+                      "icon_main": "mdi:ceiling-light"
+                    },
+                    {
+                      "icon_off": "mdi:lightbulb-off-outline"
+                    },
+                    {
+                      "icon_on": "mdi:lightbulb-outline"
+                    }
+                  ]
+                }
+              ],
+              "close_by_clicking_outside": true,
+              "entity": "light.groupnorthbedroomlights",
+              "hash": "#guestBedroom01",
+              "icon": "mdi:ceiling-light",
+              "name": "Bedroom / Office",
+              "popup_mode": "fit-content",
+              "show_attribute": true,
+              "show_last_changed": true,
+              "show_state": true,
+              "styles": ".pop-up {\n  padding-bottom: 120px !important;\n}\n",
+              "sub_button": [
+                {
+                  "entity": "binary_sensor.office_radar_presence",
+                  "show_icon": true,
+                  "show_state": true
+                }
+              ],
+              "type": "custom:bubble-card"
+            },
+            {
+              "attribute": "brightness",
+              "card_type": "pop-up",
+              "cards": [
+                {
+                  "template": "lights-color",
+                  "type": "custom:decluttering-card",
+                  "variables": [
+                    {
+                      "display_name": "Lights"
+                    },
+                    {
+                      "entity": "light.groupsouthbedroomlights"
+                    },
+                    {
+                      "icon_main": "mdi:ceiling-light"
+                    },
+                    {
+                      "icon_off": "mdi:lightbulb-off-outline"
+                    },
+                    {
+                      "icon_on": "mdi:lightbulb-outline"
+                    }
+                  ]
+                }
+              ],
+              "close_by_clicking_outside": true,
+              "entity": "light.groupsouthbedroomlights",
+              "hash": "#guestBedroom02",
+              "icon": "mdi:ceiling-light",
+              "name": "Guest Bedroom",
+              "popup_mode": "fit-content",
+              "show_attribute": true,
+              "show_last_changed": true,
+              "show_state": true,
+              "styles": ".pop-up {\n  padding-bottom: 120px !important;\n}\n",
+              "type": "custom:bubble-card"
+            },
+            {
+              "attribute": "brightness",
+              "card_type": "pop-up",
+              "cards": [
+                {
+                  "template": "lights-color",
+                  "type": "custom:decluttering-card",
+                  "variables": [
+                    {
+                      "display_name": "Lights"
+                    },
+                    {
+                      "entity": "light.groupbathroomlights"
+                    },
+                    {
+                      "icon_main": "mdi:ceiling-light"
+                    },
+                    {
+                      "icon_off": "mdi:lightbulb-off-outline"
+                    },
+                    {
+                      "icon_on": "mdi:lightbulb-outline"
+                    }
+                  ]
+                }
+              ],
+              "close_by_clicking_outside": true,
+              "entity": "light.groupbathroomlights",
+              "hash": "#guestBathroom",
+              "icon": "mdi:ceiling-light",
+              "name": "Guest Bathroom",
+              "popup_mode": "fit-content",
+              "show_attribute": true,
+              "show_last_changed": true,
+              "show_state": true,
+              "styles": ".pop-up {\n  padding-bottom: 120px !important;\n}\n",
+              "type": "custom:bubble-card"
+            },
+            {
+              "attribute": "brightness",
+              "card_type": "pop-up",
+              "cards": [
+                {
+                  "template": "lights-color",
+                  "type": "custom:decluttering-card",
+                  "variables": [
+                    {
+                      "display_name": "Outside Front Lights"
+                    },
+                    {
+                      "entity": "light.groupoutsidefrontlights"
+                    },
+                    {
+                      "icon_main": "mdi:outdoor-lamp"
+                    },
+                    {
+                      "icon_off": "mdi:lightbulb-off-outline"
+                    },
+                    {
+                      "icon_on": "mdi:lightbulb-outline"
+                    }
+                  ]
+                },
+                {
+                  "template": "lights-color",
+                  "type": "custom:decluttering-card",
+                  "variables": [
+                    {
+                      "display_name": "Outside Kitchen Lights"
+                    },
+                    {
+                      "entity": "light.groupoutsidekitchenlights"
+                    },
+                    {
+                      "icon_main": "mdi:outdoor-lamp"
+                    },
+                    {
+                      "icon_off": "mdi:lightbulb-off-outline"
+                    },
+                    {
+                      "icon_on": "mdi:lightbulb-outline"
+                    }
+                  ]
+                },
+                {
+                  "template": "lights-color",
+                  "type": "custom:decluttering-card",
+                  "variables": [
+                    {
+                      "display_name": "Outside Master Bedroom Lights"
+                    },
+                    {
+                      "entity": "light.outsidemasterbedroomlight"
+                    },
+                    {
+                      "icon_main": "mdi:outdoor-lamp"
+                    },
+                    {
+                      "icon_off": "mdi:lightbulb-off-outline"
+                    },
+                    {
+                      "icon_on": "mdi:lightbulb-outline"
+                    }
+                  ]
+                }
+              ],
+              "close_by_clicking_outside": true,
+              "entity": "light.groupoutsidelights",
+              "hash": "#outdoors",
+              "icon": "mdi:outdoor-lamp",
+              "name": "Outside",
+              "popup_mode": "fit-content",
+              "show_attribute": true,
+              "show_last_changed": true,
+              "show_state": true,
+              "styles": ".pop-up {\n  padding-bottom: 120px !important;\n}\n",
+              "type": "custom:bubble-card"
+            },
+            {
+              "attribute": "brightness",
+              "card_type": "pop-up",
+              "cards": [
+                {
+                  "template": "lights-color",
+                  "type": "custom:decluttering-card",
+                  "variables": [
+                    {
+                      "display_name": "Lights"
+                    },
+                    {
+                      "entity": "light.groupdiningroomlights"
+                    },
+                    {
+                      "icon_main": "mdi:ceiling-light"
+                    },
+                    {
+                      "icon_off": "mdi:lightbulb-off-outline"
+                    },
+                    {
+                      "icon_on": "mdi:lightbulb-outline"
+                    }
+                  ]
+                }
+              ],
+              "close_by_clicking_outside": true,
+              "entity": "light.groupdiningroomlights",
+              "hash": "#diningRoom",
+              "icon": "mdi:ceiling-light",
+              "name": "Dining Room",
+              "popup_mode": "fit-content",
+              "show_attribute": true,
+              "show_last_changed": true,
+              "show_state": true,
+              "styles": ".pop-up {\n  padding-bottom: 120px !important;\n}\n",
+              "type": "custom:bubble-card"
+            },
+            {
+              "attribute": "brightness",
+              "card_type": "pop-up",
+              "cards": [
+                {
+                  "template": "lights-color",
+                  "type": "custom:decluttering-card",
+                  "variables": [
+                    {
+                      "display_name": "Garage Lights"
+                    },
+                    {
+                      "entity": "light.groupgaragecanlights"
+                    },
+                    {
+                      "icon_main": "mdi:ceiling-light"
+                    },
+                    {
+                      "icon_off": "mdi:lightbulb-off-outline"
+                    },
+                    {
+                      "icon_on": "mdi:lightbulb-outline"
+                    }
+                  ]
+                },
+                {
+                  "template": "garage-cover",
+                  "type": "custom:decluttering-card",
+                  "variables": [
+                    {
+                      "display_name": "Garage Door"
+                    },
+                    {
+                      "entity": "cover.garagedoor_door"
+                    },
+                    {
+                      "icon_open": "mdi:garage-open"
+                    },
+                    {
+                      "icon_closed": "mdi:garage-lock"
+                    }
+                  ]
+                }
+              ],
+              "close_by_clicking_outside": true,
+              "entity": "light.groupgaragecanlights",
+              "hash": "#garage",
+              "icon": "mdi:ceiling-light",
+              "name": "Garage",
+              "popup_mode": "fit-content",
+              "show_attribute": true,
+              "show_last_changed": true,
+              "show_state": true,
+              "styles": ".pop-up {\n  padding-bottom: 120px !important;\n}\n",
+              "type": "custom:bubble-card"
+            },
+            {
+              "attribute": "brightness",
+              "card_type": "pop-up",
+              "cards": [
+                {
+                  "template": "lights-no-dim",
+                  "type": "custom:decluttering-card",
+                  "variables": [
+                    {
+                      "display_name": "Lights"
+                    },
+                    {
+                      "entity": "light.grouphallwaylights"
+                    },
+                    {
+                      "icon_main": "mdi:ceiling-light"
+                    },
+                    {
+                      "icon_off": "mdi:lightbulb-off-outline"
+                    },
+                    {
+                      "icon_on": "mdi:lightbulb-outline"
+                    }
+                  ]
+                }
+              ],
+              "close_by_clicking_outside": true,
+              "entity": "light.grouphallwaylights",
+              "hash": "#hallway",
+              "icon": "mdi:ceiling-light",
+              "name": "Hallway",
+              "popup_mode": "fit-content",
+              "show_attribute": true,
+              "show_last_changed": true,
+              "show_state": true,
+              "styles": ".pop-up {\n  padding-bottom: 120px !important;\n}\n",
+              "type": "custom:bubble-card"
+            }
+          ],
+          "type": "grid"
+        }
+      ],
+      "title": "Home",
+      "type": "sections"
+    },
+    {
+      "badges": [
+        {
+          "entity": "vacuum.valetudo_vacuum01",
+          "type": "entity"
+        }
+      ],
+      "cards": [
+        {
+          "cards": [
+            {
+              "type": "custom:valetudo-map-card",
+              "vacuum": "valetudo_vacuum01"
+            }
+          ],
+          "type": "vertical-stack"
+        },
+        {
+          "cards": [
+            {
+              "cards": [
+                {
+                  "cards": [
+                    {
+                      "name": "Dining Room",
+                      "show_icon": true,
+                      "show_name": true,
+                      "tap_action": {
+                        "action": "perform-action",
+                        "data": {
+                          "payload": "{\"segment_ids\":[\"1\"],\"iterations\":\"2\",\"customOrder\":\"true\"}",
+                          "topic": "valetudo/vacuum01/MapSegmentationCapability/clean/set"
+                        },
+                        "perform_action": "mqtt.publish",
+                        "target": {}
+                      },
+                      "type": "button"
+                    },
+                    {
+                      "name": "Guest Bedrooms",
+                      "show_icon": true,
+                      "show_name": true,
+                      "tap_action": {
+                        "action": "perform-action",
+                        "data": {
+                          "payload": "{\"segment_ids\":[\"2\",\"3\"],\"iterations\":\"2\",\"customOrder\":\"true\"}",
+                          "topic": "valetudo/vacuum01/MapSegmentationCapability/clean/set"
+                        },
+                        "perform_action": "mqtt.publish",
+                        "target": {}
+                      },
+                      "type": "button"
+                    },
+                    {
+                      "name": "Bathroom",
+                      "show_icon": true,
+                      "show_name": true,
+                      "tap_action": {
+                        "action": "perform-action",
+                        "data": {
+                          "payload": "{\"segment_ids\":[\"4\"],\"iterations\":\"2\",\"customOrder\":\"true\"}",
+                          "topic": "valetudo/vacuum01/MapSegmentationCapability/clean/set"
+                        },
+                        "perform_action": "mqtt.publish",
+                        "target": {}
+                      },
+                      "type": "button"
+                    },
+                    {
+                      "name": "Hallway",
+                      "show_icon": true,
+                      "show_name": true,
+                      "tap_action": {
+                        "action": "perform-action",
+                        "data": {
+                          "payload": "{\"segment_ids\":[\"10\"],\"iterations\":\"2\",\"customOrder\":\"true\"}",
+                          "topic": "valetudo/vacuum01/MapSegmentationCapability/clean/set"
+                        },
+                        "perform_action": "mqtt.publish",
+                        "target": {}
+                      },
+                      "type": "button"
+                    }
+                  ],
+                  "type": "horizontal-stack"
+                },
+                {
+                  "cards": [
+                    {
+                      "name": "Master Bedroom",
+                      "show_icon": true,
+                      "show_name": true,
+                      "tap_action": {
+                        "action": "perform-action",
+                        "data": {
+                          "payload": "{\"segment_ids\":[\"11\"],\"iterations\":\"2\",\"customOrder\":\"true\"}",
+                          "topic": "valetudo/vacuum01/MapSegmentationCapability/clean/set"
+                        },
+                        "perform_action": "mqtt.publish",
+                        "target": {}
+                      },
+                      "type": "button"
+                    },
+                    {
+                      "name": "Master Bathroom",
+                      "show_icon": true,
+                      "show_name": true,
+                      "tap_action": {
+                        "action": "perform-action",
+                        "data": {
+                          "payload": "{\"segment_ids\":[\"9\"],\"iterations\":\"2\",\"customOrder\":\"true\"}",
+                          "topic": "valetudo/vacuum01/MapSegmentationCapability/clean/set"
+                        },
+                        "perform_action": "mqtt.publish",
+                        "target": {}
+                      },
+                      "type": "button"
+                    },
+                    {
+                      "name": "Kitchen",
+                      "show_icon": true,
+                      "show_name": true,
+                      "tap_action": {
+                        "action": "perform-action",
+                        "data": {
+                          "payload": "{\"segment_ids\":[\"6\"],\"iterations\":\"2\",\"customOrder\":\"true\"}",
+                          "topic": "valetudo/vacuum01/MapSegmentationCapability/clean/set"
+                        },
+                        "perform_action": "mqtt.publish",
+                        "target": {}
+                      },
+                      "type": "button"
+                    },
+                    {
+                      "name": "Living Room",
+                      "show_icon": true,
+                      "show_name": true,
+                      "tap_action": {
+                        "action": "perform-action",
+                        "data": {
+                          "payload": "{\"segment_ids\":[\"8\"],\"iterations\":\"2\",\"customOrder\":\"true\"}",
+                          "topic": "valetudo/vacuum01/MapSegmentationCapability/clean/set"
+                        },
+                        "perform_action": "mqtt.publish",
+                        "target": {}
+                      },
+                      "type": "button"
+                    }
+                  ],
+                  "type": "horizontal-stack"
+                }
+              ],
+              "type": "vertical-stack"
+            }
+          ],
+          "type": "horizontal-stack"
+        },
+        {
+          "card": {
+            "cards": [
+              {
+                "name": "Empty Bin",
+                "show_icon": true,
+                "show_name": true,
+                "tap_action": {
+                  "action": "perform-action",
+                  "data": {
+                    "payload": "PERFORM",
+                    "topic": "valetudo/vacuum01/AutoEmptyDockManualTriggerCapability/trigger/set"
+                  },
+                  "perform_action": "mqtt.publish",
+                  "target": {}
+                },
+                "type": "button"
+              }
+            ],
+            "type": "horizontal-stack"
+          },
+          "conditions": [
+            {
+              "entity": "vacuum.valetudo_vacuum01",
+              "state": "docked"
+            }
+          ],
+          "type": "conditional"
+        }
+      ],
+      "icon": "mdi:robot-vacuum",
+      "path": "cleaning",
+      "subview": false,
+      "title": "Cleaning"
+    },
+    {
+      "background": {
+        "image": "/api/image/serve/37c473f5e7c26f13ec14d8ab989de119/original"
+      },
+      "badges": [
+        {
+          "display_type": "complete",
+          "entity": "person.drew_carpenter",
+          "name": "Drew",
+          "show_entity_picture": true,
+          "state_content": "state",
+          "type": "entity"
+        },
+        {
+          "display_type": "complete",
+          "entity": "person.cara_shultz",
+          "name": "Cara",
+          "show_entity_picture": true,
+          "state_content": "state",
+          "type": "entity"
+        }
+      ],
+      "card_layout": "large-2-rows",
+      "cards": [],
+      "icon": "mdi:home",
+      "max_columns": 2,
+      "path": "home-test",
+      "sections": [
+        {
+          "cards": [
+            {
+              "card": {
+                "content": "<ha-alert alert-type=\"warning\" title=\"Arnold Needs an Update!\"> A new Valetudo firmware version is available on GitHub. Remember to install updates sequentially! </ha-alert>\n",
+                "type": "markdown"
+              },
+              "conditions": [
+                {
+                  "condition": "state",
+                  "entity": "input_boolean.valetudo_update_pending",
+                  "state": "on"
+                }
+              ],
+              "type": "conditional"
+            },
+            {
+              "template": "vacuum-card",
+              "type": "custom:decluttering-card",
+              "variables": [
+                {
+                  "display_name": "Arnold"
+                },
+                {
+                  "entity": "vacuum.valetudo_vacuum01"
+                }
+              ]
+            },
+            {
+              "template": "washer-dryer-card",
+              "type": "custom:decluttering-card"
+            },
+            {
+              "attribute": "hvac_action",
+              "card_layout": "large",
+              "card_type": "climate",
+              "entity": "climate.nest_thermostat",
+              "name": "Hayward House",
+              "show_attribute": true,
+              "show_state": true,
+              "sub_button": [
+                {
+                  "name": "HVAC modes menu",
+                  "select_attribute": "hvac_modes",
+                  "show_arrow": false,
+                  "state_background": false
+                }
+              ],
+              "type": "custom:bubble-card"
+            }
+          ],
+          "type": "grid"
+        },
+        {
+          "cards": [
+            {
+              "10_icon": "mdi:garage",
+              "10_link": "#garage",
+              "10_name": "Garage",
+              "10_pir_sensor": "cover.garagedoor_door",
+              "11_icon": "mdi:map-marker",
+              "11_link": "#hallway",
+              "11_name": "Hallway",
+              "11_pir_sensor": "light.grouphallwaylights",
+              "1_icon": "mdi:sofa",
+              "1_link": "#livingRoom",
+              "1_name": "Living Room",
+              "1_pir_sensor": "light.grouplivingroomlights",
+              "2_icon": "mdi:toaster-oven",
+              "2_link": "#kitchen",
+              "2_name": "Kitchen",
+              "2_pir_sensor": "light.groupkitchenlights",
+              "3_icon": "mdi:bed",
+              "3_link": "#masterBedroom",
+              "3_name": "Master Bedroom",
+              "3_pir_sensor": "light.groupmasterbedroomlights",
+              "4_icon": "mdi:toilet",
+              "4_link": "#masterBathroom",
+              "4_name": "Master Bathroom",
+              "4_pir_sensor": "light.groupmasterbathroomlights",
+              "5_icon": "mdi:toilet",
+              "5_link": "#guestBathroom",
+              "5_name": "Guest Bathroom",
+              "5_pir_sensor": "light.groupbathroomlights",
+              "6_icon": "mdi:bed",
+              "6_link": "#guestBedroom01",
+              "6_name": "Bedroom / Office",
+              "6_pir_sensor": "light.groupnorthbedroomlights",
+              "7_icon": "mdi:bunk-bed",
+              "7_link": "#guestBedroom02",
+              "7_name": "Guest Bedroom 2",
+              "7_pir_sensor": "light.groupsouthbedroomlights",
+              "8_icon": "mdi:nature",
+              "8_link": "#outdoors",
+              "8_name": "Outdoors",
+              "8_pir_sensor": "light.groupoutsidelights",
+              "9_icon": "mdi:table",
+              "9_link": "#diningRoom",
+              "9_name": "Dining Room",
+              "9_pir_sensor": "light.groupdiningroomlights",
+              "auto_order": true,
+              "card_type": "horizontal-buttons-stack",
+              "hide_gradient": true,
+              "highlight_current_view": true,
+              "styles": ".horizontal-buttons-stack-card {\n  /*move up becauas iphones display the bar too low*/\n  bottom: 50px !important;\n  opacity: 1 !important;\n}\n.horizontal-buttons-stack-container {\n  opacity: 0.75 !important;\n}\n/* Selector for the '#livingRoom' button  */\n.livingRoom {\n  opacity: 1 !important;\n}\n.livingRoom > .background-color {\n  background-color: ${hass.states['light.grouplivingroomlights'].state === 'on' ? 'green' : ''} !important;\n}\n/* Selector for the '#kitchen' button  */\n.kitchen {\n  opacity: 1 !important;\n}\n.kitchen > .background-color {\n  background-color: ${hass.states['light.groupkitchenlights'].state === 'on' ? 'green' : ''} !important;\n}\n/* Selector for the '#masterBedroom' button  */\n.masterBedroom {\n  opacity: 1 !important;\n}\n.masterBedroom > .background-color {\n  background-color: ${hass.states['light.groupmasterbedroomlights'].state === 'on' ? 'green' : ''} !important;\n}\n/* Selector for the '#masterBathroom' button  */\n.masterBathroom {\n  opacity: 1 !important;\n}\n.masterBathroom > .background-color {\n  background-color: ${hass.states['light.groupmasterbathroomlights'].state === 'on' ? 'green' : ''} !important;\n}\n/* Selector for the '#guestBathroom' button  */\n.guestBathroom {\n  opacity: 1 !important;\n}\n.guestBathroom > .background-color {\n  background-color: ${hass.states['light.groupbathroomlights'].state === 'on' ? 'green' : ''} !important;\n}\n/* Selector for the '#guestBedroom01' button  */\n.guestBedroom01 {\n  opacity: 1 !important;\n}\n.guestBedroom01 > .background-color {\n  background-color: ${hass.states['light.groupnorthbedroomlights'].state === 'on' ? 'green' : ''} !important;\n}\n/* Selector for the '#guestBedroom02' button  */\n.guestBedroom02 {\n  opacity: 1 !important;\n}\n.guestBedroom02 > .background-color {\n  background-color: ${hass.states['light.groupsouthbedroomlights'].state === 'on' ? 'green' : ''} !important;\n}\n/* Selector for the '#outdoors' button  */\n.outdoors {\n  opacity: 1 !important;\n}\n.outdoors > .background-color {\n  background-color: ${hass.states['light.groupoutsidelights'].state === 'on' ? 'green' : ''} !important;\n}\n/* Selector for the '#diningRoom' button  */\n.diningRoom {\n  opacity: 1 !important;\n}\n.diningRoom > .background-color {\n  background-color: ${hass.states['light.groupdiningroomlights'].state === 'on' ? 'green' : ''} !important;\n}\n/* Selector for the '#garage' button  */\n.garage {\n  opacity: 1 !important;\n}\n.garage > .background-color {\n  background-color: ${hass.states['cover.garagedoor_door'].state !== 'closed' ? 'red' : ''} !important;\n}\n/* Selector for the '#hallway' button  */\n.hallway {\n  opacity: 1 !important;\n}\n.hallway > .background-color {\n  background-color: ${hass.states['light.grouphallwaylights'].state == 'on' ? 'green' : ''} !important;\n}\n",
+              "type": "custom:bubble-card",
+              "width_desktop": "200%"
+            }
+          ],
+          "type": "grid"
+        },
+        {
+          "cards": [
+            {
+              "attribute": "brightness",
+              "card_type": "pop-up",
+              "cards": [
+                {
+                  "template": "lights-color",
+                  "type": "custom:decluttering-card",
+                  "variables": [
+                    {
+                      "display_name": "Can Lights"
+                    },
+                    {
+                      "entity": "light.grouplivingroomcanlights"
+                    },
+                    {
+                      "icon_main": "mdi:light-recessed"
+                    },
+                    {
+                      "icon_off": "mdi:lightbulb-off-outline"
+                    },
+                    {
+                      "icon_on": "mdi:lightbulb-outline"
+                    }
+                  ]
+                },
+                {
+                  "attribute": "percentage",
+                  "button_type": "switch",
+                  "card_type": "button",
+                  "entity": "fan.living_room_fan_light_fan",
+                  "hold_action": {
+                    "action": "more-info"
+                  },
+                  "icon": "mdi:fan",
+                  "name": "Fan",
+                  "show_attribute": true,
+                  "show_state": true,
+                  "styles": ".bubble-icon {\n  animation: ${hass.states['fan.living_room_fan_light_fan'].state === 'on' ? 'slow-rotate 2s linear infinite' : ''};\n}\n@keyframes slow-rotate {\n  0% { transform: rotate(0deg); }\n  100% { transform: rotate(360deg); }\n}\n.bubble-sub-button-1 {\n  display: ${hass.states['fan.living_room_fan_light_fan'].state === 'on' ? '' : 'none'} !important;\n}\n.bubble-sub-button-1 > ha-icon {\n  color: ${hass.states['fan.living_room_fan_light_fan'].attributes.percentage >= 33 ? 'blue' : 'red'} !important;\n}\n.bubble-sub-button-2 {\n  display: ${hass.states['fan.living_room_fan_light_fan'].state === 'on' ? '' : 'none'} !important;\n}\n.bubble-sub-button-2 > ha-icon {\n  color: ${hass.states['fan.living_room_fan_light_fan'].attributes.percentage >= 66 ? 'blue' : 'red'} !important;\n}\n.bubble-sub-button-3 {\n  display: ${hass.states['fan.living_room_fan_light_fan'].state === 'on' ? '' : 'none'} !important;\n}\n.bubble-sub-button-3 > ha-icon {\n  color: ${hass.states['fan.living_room_fan_light_fan'].attributes.percentage >= 100 ? 'blue' : 'red'} !important;\n}\n",
+                  "sub_button": [
+                    {
+                      "icon": "mdi:fan-speed-1",
+                      "name": "Low Speed",
+                      "tap_action": {
+                        "action": "perform-action",
+                        "data": {
+                          "percentage": 33
+                        },
+                        "perform_action": "fan.set_percentage",
+                        "target": {
+                          "entity_id": "fan.living_room_fan_light_fan"
+                        }
+                      }
+                    },
+                    {
+                      "icon": "mdi:fan-speed-2",
+                      "name": "Medium Speed",
+                      "tap_action": {
+                        "action": "perform-action",
+                        "data": {
+                          "percentage": 66
+                        },
+                        "perform_action": "fan.set_percentage",
+                        "target": {
+                          "entity_id": "fan.living_room_fan_light_fan"
+                        }
+                      }
+                    },
+                    {
+                      "icon": "mdi:fan-speed-3",
+                      "name": "High Speed",
+                      "tap_action": {
+                        "action": "perform-action",
+                        "data": {
+                          "percentage": 100
+                        },
+                        "perform_action": "fan.set_percentage",
+                        "target": {
+                          "entity_id": "fan.living_room_fan_light_fan"
+                        }
+                      }
+                    }
+                  ],
+                  "tap_action": {
+                    "action": "toggle"
+                  },
+                  "type": "custom:bubble-card"
+                },
+                {
+                  "attribute": "brightness",
+                  "button_type": "switch",
+                  "card_type": "button",
+                  "entity": "light.living_room_fan_light_light",
+                  "hold_action": {
+                    "action": "more-info"
+                  },
+                  "icon": "mdi:ceiling-fan-light",
+                  "name": "Fan Light",
+                  "show_attribute": true,
+                  "show_state": true,
+                  "tap_action": {
+                    "action": "toggle"
+                  },
+                  "type": "custom:bubble-card"
+                }
+              ],
+              "close_by_clicking_outside": true,
+              "entity": "light.grouplivingroomlights",
+              "hash": "#livingRoom",
+              "icon": "mdi:sofa",
+              "name": "Living Room",
+              "popup_mode": "fit-content",
+              "show_attribute": true,
+              "show_last_changed": true,
+              "show_state": true,
+              "styles": ".pop-up {\n  padding-bottom: 120px !important;\n}\n",
+              "type": "custom:bubble-card"
+            },
+            {
+              "attribute": "brightness",
+              "card_type": "pop-up",
+              "cards": [
+                {
+                  "template": "lights-color",
+                  "type": "custom:decluttering-card",
+                  "variables": [
+                    {
+                      "display_name": "Lights"
+                    },
+                    {
+                      "entity": "light.groupkitchenlights"
+                    },
+                    {
+                      "icon_main": "mdi:ceiling-light-multiple"
+                    },
+                    {
+                      "icon_off": "mdi:lightbulb-off-outline"
+                    },
+                    {
+                      "icon_on": "mdi:lightbulb-outline"
+                    }
+                  ]
+                }
+              ],
+              "close_by_clicking_outside": true,
+              "entity": "light.groupkitchenlights",
+              "hash": "#kitchen",
+              "icon": "mdi:toaster-oven",
+              "name": "Kitchen",
+              "popup_mode": "fit-content",
+              "show_attribute": true,
+              "show_last_changed": true,
+              "show_state": true,
+              "styles": ".pop-up {\n  padding-bottom: 120px !important;\n}\n",
+              "type": "custom:bubble-card"
+            },
+            {
+              "attribute": "brightness",
+              "card_type": "pop-up",
+              "cards": [
+                {
+                  "template": "lights-color",
+                  "type": "custom:decluttering-card",
+                  "variables": [
+                    {
+                      "display_name": "Lights"
+                    },
+                    {
+                      "entity": "light.groupmasterbedroomlights"
+                    },
+                    {
+                      "icon_main": "mdi:track-light"
+                    },
+                    {
+                      "icon_off": "mdi:lightbulb-off-outline"
+                    },
+                    {
+                      "icon_on": "mdi:lightbulb-outline"
+                    }
+                  ]
+                }
+              ],
+              "close_by_clicking_outside": true,
+              "entity": "light.groupmasterbedroomlights",
+              "hash": "#masterBedroom",
+              "icon": "mdi:track-light",
+              "name": "Master Bedroom",
+              "popup_mode": "fit-content",
+              "show_attribute": true,
+              "show_last_changed": true,
+              "show_state": true,
+              "styles": ".pop-up {\n  padding-bottom: 120px !important;\n}\n",
+              "type": "custom:bubble-card"
+            },
+            {
+              "attribute": "brightness",
+              "card_type": "pop-up",
+              "cards": [
+                {
+                  "template": "lights-color",
+                  "type": "custom:decluttering-card",
+                  "variables": [
+                    {
+                      "display_name": "Lights"
+                    },
+                    {
+                      "entity": "light.groupmasterbathroomlights"
+                    },
+                    {
+                      "icon_main": "mdi:track-light"
+                    },
+                    {
+                      "icon_off": "mdi:lightbulb-off-outline"
+                    },
+                    {
+                      "icon_on": "mdi:lightbulb-outline"
+                    }
+                  ]
+                }
+              ],
+              "close_by_clicking_outside": true,
+              "entity": "light.groupmasterbathroomlights",
+              "hash": "#masterBathroom",
+              "icon": "mdi:vanity-light",
+              "name": "Master Bathroom",
+              "popup_mode": "fit-content",
+              "show_attribute": true,
+              "show_last_changed": true,
+              "show_state": true,
+              "styles": ".pop-up {\n  padding-bottom: 120px !important;\n}\n",
+              "type": "custom:bubble-card"
+            },
+            {
+              "attribute": "brightness",
+              "card_type": "pop-up",
+              "cards": [
+                {
+                  "template": "lights-color",
+                  "type": "custom:decluttering-card",
+                  "variables": [
+                    {
+                      "display_name": "Lights"
+                    },
+                    {
+                      "entity": "light.groupnorthbedroomlights"
+                    },
+                    {
+                      "icon_main": "mdi:ceiling-light"
+                    },
+                    {
+                      "icon_off": "mdi:lightbulb-off-outline"
+                    },
+                    {
+                      "icon_on": "mdi:lightbulb-outline"
+                    }
+                  ]
+                }
+              ],
+              "close_by_clicking_outside": true,
+              "entity": "light.groupnorthbedroomlights",
+              "hash": "#guestBedroom01",
+              "icon": "mdi:ceiling-light",
+              "name": "Bedroom / Office",
+              "popup_mode": "fit-content",
+              "show_attribute": true,
+              "show_last_changed": true,
+              "show_state": true,
+              "styles": ".pop-up {\n  padding-bottom: 120px !important;\n}\n",
+              "sub_button": [
+                {
+                  "entity": "binary_sensor.office_radar_presence",
+                  "show_icon": true,
+                  "show_state": true
+                }
+              ],
+              "type": "custom:bubble-card"
+            },
+            {
+              "attribute": "brightness",
+              "card_type": "pop-up",
+              "cards": [
+                {
+                  "template": "lights-color",
+                  "type": "custom:decluttering-card",
+                  "variables": [
+                    {
+                      "display_name": "Lights"
+                    },
+                    {
+                      "entity": "light.groupsouthbedroomlights"
+                    },
+                    {
+                      "icon_main": "mdi:ceiling-light"
+                    },
+                    {
+                      "icon_off": "mdi:lightbulb-off-outline"
+                    },
+                    {
+                      "icon_on": "mdi:lightbulb-outline"
+                    }
+                  ]
+                }
+              ],
+              "close_by_clicking_outside": true,
+              "entity": "light.groupsouthbedroomlights",
+              "hash": "#guestBedroom02",
+              "icon": "mdi:ceiling-light",
+              "name": "Guest Bedroom",
+              "popup_mode": "fit-content",
+              "show_attribute": true,
+              "show_last_changed": true,
+              "show_state": true,
+              "styles": ".pop-up {\n  padding-bottom: 120px !important;\n}\n",
+              "type": "custom:bubble-card"
+            },
+            {
+              "attribute": "brightness",
+              "card_type": "pop-up",
+              "cards": [
+                {
+                  "template": "lights-color",
+                  "type": "custom:decluttering-card",
+                  "variables": [
+                    {
+                      "display_name": "Lights"
+                    },
+                    {
+                      "entity": "light.groupbathroomlights"
+                    },
+                    {
+                      "icon_main": "mdi:ceiling-light"
+                    },
+                    {
+                      "icon_off": "mdi:lightbulb-off-outline"
+                    },
+                    {
+                      "icon_on": "mdi:lightbulb-outline"
+                    }
+                  ]
+                }
+              ],
+              "close_by_clicking_outside": true,
+              "entity": "light.groupbathroomlights",
+              "hash": "#guestBathroom",
+              "icon": "mdi:ceiling-light",
+              "name": "Guest Bathroom",
+              "popup_mode": "fit-content",
+              "show_attribute": true,
+              "show_last_changed": true,
+              "show_state": true,
+              "styles": ".pop-up {\n  padding-bottom: 120px !important;\n}\n",
+              "type": "custom:bubble-card"
+            },
+            {
+              "attribute": "brightness",
+              "card_type": "pop-up",
+              "cards": [
+                {
+                  "template": "lights-color",
+                  "type": "custom:decluttering-card",
+                  "variables": [
+                    {
+                      "display_name": "Outside Front Lights"
+                    },
+                    {
+                      "entity": "light.groupoutsidefrontlights"
+                    },
+                    {
+                      "icon_main": "mdi:outdoor-lamp"
+                    },
+                    {
+                      "icon_off": "mdi:lightbulb-off-outline"
+                    },
+                    {
+                      "icon_on": "mdi:lightbulb-outline"
+                    }
+                  ]
+                },
+                {
+                  "template": "lights-color",
+                  "type": "custom:decluttering-card",
+                  "variables": [
+                    {
+                      "display_name": "Outside Kitchen Lights"
+                    },
+                    {
+                      "entity": "light.groupoutsidekitchenlights"
+                    },
+                    {
+                      "icon_main": "mdi:outdoor-lamp"
+                    },
+                    {
+                      "icon_off": "mdi:lightbulb-off-outline"
+                    },
+                    {
+                      "icon_on": "mdi:lightbulb-outline"
+                    }
+                  ]
+                },
+                {
+                  "template": "lights-color",
+                  "type": "custom:decluttering-card",
+                  "variables": [
+                    {
+                      "display_name": "Outside Master Bedroom Lights"
+                    },
+                    {
+                      "entity": "light.outsidemasterbedroomlight"
+                    },
+                    {
+                      "icon_main": "mdi:outdoor-lamp"
+                    },
+                    {
+                      "icon_off": "mdi:lightbulb-off-outline"
+                    },
+                    {
+                      "icon_on": "mdi:lightbulb-outline"
+                    }
+                  ]
+                }
+              ],
+              "close_by_clicking_outside": true,
+              "entity": "light.groupoutsidelights",
+              "hash": "#outdoors",
+              "icon": "mdi:outdoor-lamp",
+              "name": "Outside",
+              "popup_mode": "fit-content",
+              "show_attribute": true,
+              "show_last_changed": true,
+              "show_state": true,
+              "styles": ".pop-up {\n  padding-bottom: 120px !important;\n}\n",
+              "type": "custom:bubble-card"
+            },
+            {
+              "attribute": "brightness",
+              "card_type": "pop-up",
+              "cards": [
+                {
+                  "template": "lights-color",
+                  "type": "custom:decluttering-card",
+                  "variables": [
+                    {
+                      "display_name": "Lights"
+                    },
+                    {
+                      "entity": "light.groupdiningroomlights"
+                    },
+                    {
+                      "icon_main": "mdi:ceiling-light"
+                    },
+                    {
+                      "icon_off": "mdi:lightbulb-off-outline"
+                    },
+                    {
+                      "icon_on": "mdi:lightbulb-outline"
+                    }
+                  ]
+                }
+              ],
+              "close_by_clicking_outside": true,
+              "entity": "light.groupdiningroomlights",
+              "hash": "#diningRoom",
+              "icon": "mdi:ceiling-light",
+              "name": "Dining Room",
+              "popup_mode": "fit-content",
+              "show_attribute": true,
+              "show_last_changed": true,
+              "show_state": true,
+              "styles": ".pop-up {\n  padding-bottom: 120px !important;\n}\n",
+              "type": "custom:bubble-card"
+            },
+            {
+              "attribute": "brightness",
+              "card_type": "pop-up",
+              "cards": [
+                {
+                  "template": "lights-color",
+                  "type": "custom:decluttering-card",
+                  "variables": [
+                    {
+                      "display_name": "Garage Lights"
+                    },
+                    {
+                      "entity": "light.groupgaragecanlights"
+                    },
+                    {
+                      "icon_main": "mdi:ceiling-light"
+                    },
+                    {
+                      "icon_off": "mdi:lightbulb-off-outline"
+                    },
+                    {
+                      "icon_on": "mdi:lightbulb-outline"
+                    }
+                  ]
+                },
+                {
+                  "template": "garage-cover",
+                  "type": "custom:decluttering-card",
+                  "variables": [
+                    {
+                      "display_name": "Garage Door"
+                    },
+                    {
+                      "entity": "cover.garagedoor_door"
+                    },
+                    {
+                      "icon_open": "mdi:garage-open"
+                    },
+                    {
+                      "icon_closed": "mdi:garage-lock"
+                    }
+                  ]
+                }
+              ],
+              "close_by_clicking_outside": true,
+              "entity": "light.groupgaragecanlights",
+              "hash": "#garage",
+              "icon": "mdi:ceiling-light",
+              "name": "Garage",
+              "popup_mode": "fit-content",
+              "show_attribute": true,
+              "show_last_changed": true,
+              "show_state": true,
+              "styles": ".pop-up {\n  padding-bottom: 120px !important;\n}\n",
+              "type": "custom:bubble-card"
+            },
+            {
+              "attribute": "brightness",
+              "card_type": "pop-up",
+              "cards": [
+                {
+                  "template": "lights-no-dim",
+                  "type": "custom:decluttering-card",
+                  "variables": [
+                    {
+                      "display_name": "Lights"
+                    },
+                    {
+                      "entity": "light.grouphallwaylights"
+                    },
+                    {
+                      "icon_main": "mdi:ceiling-light"
+                    },
+                    {
+                      "icon_off": "mdi:lightbulb-off-outline"
+                    },
+                    {
+                      "icon_on": "mdi:lightbulb-outline"
+                    }
+                  ]
+                }
+              ],
+              "close_by_clicking_outside": true,
+              "entity": "light.grouphallwaylights",
+              "hash": "#hallway",
+              "icon": "mdi:ceiling-light",
+              "name": "Hallway",
+              "popup_mode": "fit-content",
+              "show_attribute": true,
+              "show_last_changed": true,
+              "show_state": true,
+              "styles": ".pop-up {\n  padding-bottom: 120px !important;\n}\n",
+              "type": "custom:bubble-card"
+            }
+          ],
+          "type": "grid"
+        }
+      ],
+      "title": "Home-test",
+      "type": "sections",
+      "visible": [
+        {
+          "user": "a9738b0312f44544a7fd3b3e94b093fc"
+        }
+      ]
+    }
+  ]
+}

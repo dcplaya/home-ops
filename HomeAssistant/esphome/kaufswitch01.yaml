@@ -1,0 +1,28 @@
+esphome:
+  name: kaufswitch01
+
+substitutions:
+  name: kaufswitch01
+  friendly_name: "Tahoe - Stairs Switch 1"
+
+packages:
+  # Use the entrypoint matching your hardware variant (1MiB or 4MiB flash).
+  # The flash size is printed on the label on the back of the switch.
+  # See kauf-rgbs-1m-4m-comparison.md for more ways to identify your variant.
+  Kauf.RGBSw: github://KaufHA/kauf-rgb-switch/packages/kauf-srf10-1m.yaml
+  # Kauf.RGBSw: github://KaufHA/kauf-rgb-switch/packages/kauf-srf10-4m.yaml
+
+#wifi:
+#  ssid: !secret wifissid
+#  password: !secret wifipass
+#  domain: !secret tahoeDomain
+
+wifi:
+  ssid: !secret wifissid
+  password: !secret wifipass
+  domain: !secret domain
+  # use_address: 10.10.100.136
+
+api:
+  encryption:
+    key: !secret api_encryption_key

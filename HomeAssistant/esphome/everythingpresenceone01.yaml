@@ -1,0 +1,28 @@
+substitutions:
+  name: "everything-presence-one"
+  friendly_name: "Everything Presence One"
+
+esphome:
+  name: ${name}
+  friendly_name: ${friendly_name}
+  name_add_mac_suffix: false
+
+packages:
+  everything_presence_one:
+    url: https://github.com/everythingsmarthome/everything-presence-one
+    files: [everything-presence-one.yaml]
+    ref: main
+    refresh: 1d
+
+wifi:
+  ssid: !secret wifissid
+  password: !secret wifipass
+  domain: !secret domain
+  min_auth_mode: WPA2
+  ap:
+    ssid: "${name} Fallback"
+    password: !secret fallback_password
+
+api:
+  encryption:
+    key: !secret api_encryption_key
