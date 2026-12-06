@@ -82,15 +82,40 @@ spec:
                   echo "mise already installed: $(/home/coder/.local/bin/mise --version)"
                 fi
 
-                # 3. Global CLI tools via mise (atuin, k9s)
-                for tool in atuin k9s; do
-                  if ! /home/coder/.local/bin/mise which "${tool}" >/dev/null 2>&1; then
-                    echo "Installing ${tool} via mise..."
-                    /home/coder/.local/bin/mise use -g -y "${tool}"
-                  else
-                    echo "${tool} already installed"
+                # 3. Global CLI & Kubernetes tools via mise (persisted on no-backup misc PVC)
+                tools=(
+                  "atuin:aqua:atuinsh/atuin"
+                  "k9s:aqua:derailed/k9s"
+                  "kubectl:aqua:kubernetes/kubectl"
+                  "helm:aqua:helm/helm"
+                  "helmfile:aqua:helmfile/helmfile"
+                  "kustomize:aqua:kubernetes-sigs/kustomize"
+                  "kubeconform:aqua:yannh/kubeconform"
+                  "flux:aqua:fluxcd/flux2"
+                  "talosctl:aqua:siderolabs/talos"
+                  "talhelper:aqua:budimanjojo/talhelper"
+                  "cilium:aqua:cilium/cilium-cli"
+                  "sops:aqua:getsops/sops"
+                  "age:aqua:FiloSottile/age"
+                  "task:aqua:go-task/task"
+                  "jq:aqua:jqlang/jq"
+                  "yq:aqua:mikefarah/yq"
+                  "gh:aqua:cli/cli"
+                )
+                missing=()
+                for entry in "${tools[@]}"; do
+                  bin="${entry%%:*}"
+                  spec="${entry#*:}"
+                  if ! /home/coder/.local/bin/mise which "${bin}" >/dev/null 2>&1; then
+                    missing+=("${spec}")
                   fi
                 done
+                if [ "${#missing[@]}" -gt 0 ]; then
+                  echo "Installing tools via mise: ${missing[*]}"
+                  /home/coder/.local/bin/mise use -g -y "${missing[@]}"
+                else
+                  echo "All global mise tools already installed"
+                fi
 
                 # 4. Ensure ~/.bashrc activates PATH, mise, and atuin (idempotent)
                 BASHRC="/home/coder/.bashrc"
