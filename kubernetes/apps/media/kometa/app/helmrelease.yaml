@@ -93,3 +93,5 @@ spec:
         - path: /config/99-overlays.yml
           subPath: 99-overlays.yml
           readOnly: true
+      tmp:
+        type: emptyDir

@@ -92,16 +92,15 @@ while IFS= read -r file; do
 done < <(grep -rln 'strategy: uninstall' kubernetes/apps || true)
 echo "HelmRelease remediation check complete."
 
-echo "=== 5. Advisory: readOnlyRootFilesystem without tmp mount ==="
-missing_tmp=0
+echo "=== 5. Checking readOnlyRootFilesystem manifests have a /tmp mount ==="
 while IFS= read -r file; do
   [[ -z "${file}" ]] && continue
-  if ! grep -qE '^\s+tmp:' "${file}"; then
-    echo "WARNING: ${file} sets readOnlyRootFilesystem: true without a tmp emptyDir mount"
-    missing_tmp=$((missing_tmp + 1))
+  if ! grep -qE '^\s+(tmp:|mountPath:\s*/tmp)' "${file}"; then
+    echo "ERROR: ${file} sets readOnlyRootFilesystem: true without a writable /tmp mount" >&2
+    errors=$((errors + 1))
   fi
-done < <(grep -rln 'readOnlyRootFilesystem: true' kubernetes/apps || true)
-echo "Advisory count: ${missing_tmp} manifest(s)."
+done < <(grep -rlnE '^\s*readOnlyRootFilesystem:\s*true' kubernetes/apps || true)
+echo "readOnlyRootFilesystem /tmp check complete."
 
 if [[ "${errors}" -gt 0 ]]; then
   echo "Validation failed with ${errors} error(s)." >&2

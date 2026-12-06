@@ -116,3 +116,5 @@ spec:
         type: emptyDir
         globalMounts:
         - path: *configDir
+      tmp:
+        type: emptyDir
