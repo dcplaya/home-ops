@@ -1,0 +1,190 @@
+---
+# yaml-language-server: $schema=https://json.schemastore.org/github-workflow.json
+name: "Flate"
+
+on:
+  workflow_dispatch:
+  push:
+    branches: ["main"]
+    paths:
+      - "kubernetes/**"
+      - ".github/workflows/flate.yaml"
+  pull_request:
+    branches: ["main"]
+    paths:
+      - "kubernetes/**"
+      - ".github/workflows/flate.yaml"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+env:
+  FLATE_PATH: ./kubernetes/apps
+  # renovate: datasource=github-releases depName=home-operations/flate
+  FLATE_VERSION: "0.8.2"
+
+jobs:
+  flate-test:
+    name: Flate Test
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Setup Mise
+        uses: jdx/mise-action@7e2b3c3d1450331892809a84e22e30e3f52c1e92 # v5.5.0
+        env:
+          GITHUB_TOKEN: "${{ secrets.GITHUB_TOKEN }}"
+        with:
+          cache: true
+          install: false
+
+      - name: Generate placeholder cluster-secrets for offline rendering
+        run: |
+          set -euo pipefail
+          python3 - <<'PY' > /tmp/flate-supply.yaml
+          import pathlib, re
+
+          namespaces = sorted({p.name for p in pathlib.Path("kubernetes/apps").iterdir() if p.is_dir()})
+          keys = []
+          sops_file = pathlib.Path("kubernetes/components/sops/cluster-secrets.sops.yaml")
+          in_data = False
+          for line in sops_file.read_text().splitlines():
+              if re.match(r"^(stringData|data):\s*$", line):
+                  in_data = True
+                  continue
+              if in_data:
+                  if re.match(r"^\S", line):
+                      in_data = False
+                      continue
+                  m = re.match(r"^\s{2,}([A-Za-z0-9_]+):", line)
+                  if m:
+                      keys.append(m.group(1))
+
+          defaults = {
+              "SECRET_DOMAIN": "example.com",
+              "CLUSTER_NAME": "main",
+              "LB_PLEX": "10.200.2.147",
+              "LB_LLDAP": "10.200.2.144",
+              "LB_CODER": "10.200.2.148",
+              "LB_K8S_GATEWAY": "10.200.2.101",
+              "LB_GATEWAYAPI_EXTERNAL": "10.200.2.135",
+              "LB_GATEWAYAPI_INTERNAL": "10.200.2.136",
+              "NETWORK_K8S_POD_CIDR": "10.42.0.0/16",
+              "NETWORK_BGP_SVC_CIDR": "10.200.2.0/24",
+          }
+
+          for ns in namespaces:
+              print("---")
+              print("apiVersion: v1")
+              print("kind: Secret")
+              print("metadata:")
+              print("  name: cluster-secrets")
+              print(f"  namespace: {ns}")
+              print("stringData:")
+              for k in keys:
+                  val = defaults.get(k, "placeholder")
+                  print(f'  {k}: "{val}"')
+          PY
+
+      - name: Run flate test
+        env:
+          MISE_GITHUB_TOKEN: "${{ secrets.GITHUB_TOKEN }}"
+        run: |
+          set -euo pipefail
+          mise exec "aqua:home-operations/flate@${FLATE_VERSION}" -- flate test --no-progress --supply /tmp/flate-supply.yaml
+
+  flate-diff:
+    name: Flate Diff
+    if: ${{ github.event_name == 'pull_request' }}
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Setup Mise
+        uses: jdx/mise-action@7e2b3c3d1450331892809a84e22e30e3f52c1e92 # v5.5.0
+        env:
+          GITHUB_TOKEN: "${{ secrets.GITHUB_TOKEN }}"
+        with:
+          cache: true
+          install: false
+
+      - name: Generate placeholder cluster-secrets for offline rendering
+        run: |
+          set -euo pipefail
+          python3 - <<'PY' > /tmp/flate-supply.yaml
+          import pathlib, re
+
+          namespaces = sorted({p.name for p in pathlib.Path("kubernetes/apps").iterdir() if p.is_dir()})
+          keys = []
+          sops_file = pathlib.Path("kubernetes/components/sops/cluster-secrets.sops.yaml")
+          in_data = False
+          for line in sops_file.read_text().splitlines():
+              if re.match(r"^(stringData|data):\s*$", line):
+                  in_data = True
+                  continue
+              if in_data:
+                  if re.match(r"^\S", line):
+                      in_data = False
+                      continue
+                  m = re.match(r"^\s{2,}([A-Za-z0-9_]+):", line)
+                  if m:
+                      keys.append(m.group(1))
+
+          defaults = {
+              "SECRET_DOMAIN": "example.com",
+              "CLUSTER_NAME": "main",
+              "LB_PLEX": "10.200.2.147",
+              "LB_LLDAP": "10.200.2.144",
+              "LB_CODER": "10.200.2.148",
+              "LB_K8S_GATEWAY": "10.200.2.101",
+              "LB_GATEWAYAPI_EXTERNAL": "10.200.2.135",
+              "LB_GATEWAYAPI_INTERNAL": "10.200.2.136",
+              "NETWORK_K8S_POD_CIDR": "10.42.0.0/16",
+              "NETWORK_BGP_SVC_CIDR": "10.200.2.0/24",
+          }
+
+          for ns in namespaces:
+              print("---")
+              print("apiVersion: v1")
+              print("kind: Secret")
+              print("metadata:")
+              print("  name: cluster-secrets")
+              print(f"  namespace: {ns}")
+              print("stringData:")
+              for k in keys:
+                  val = defaults.get(k, "placeholder")
+                  print(f'  {k}: "{val}"')
+          PY
+
+      - name: Render manifest and image diffs to job summary
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          MISE_GITHUB_TOKEN: "${{ secrets.GITHUB_TOKEN }}"
+        run: |
+          set -euo pipefail
+          {
+            echo "## Flate Rendered Diff"
+            mise exec "aqua:home-operations/flate@${FLATE_VERSION}" -- flate diff \
+              --no-progress \
+              --base "${BASE_SHA}" \
+              --supply /tmp/flate-supply.yaml \
+              --output github || true
+            echo ""
+            echo "## Flate Image Diff"
+            mise exec "aqua:home-operations/flate@${FLATE_VERSION}" -- flate diff images \
+              --no-progress \
+              --base "${BASE_SHA}" \
+              --supply /tmp/flate-supply.yaml \
+              --output github || true
+          } >> "${GITHUB_STEP_SUMMARY}"
