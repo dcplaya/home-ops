@@ -9,6 +9,8 @@ esp8266:
 preferences:
   flash_write_interval: 5min
 
+# Disable hardware UART logging on sealed bulb; INFO keeps flash/RAM and log noise low.
+# Wi-Fi / API / Web UI logging remains active (raise to DEBUG temporarily if troubleshooting).
 logger:
   baud_rate: 0
   level: INFO
