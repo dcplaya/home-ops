@@ -25,7 +25,7 @@ api:
 
 ota:
   - platform: esphome
-    password: ${ota_password}
+    encryption:
 
 safe_mode:
   boot_is_good_after: 1min
