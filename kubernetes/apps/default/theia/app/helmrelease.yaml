@@ -1,0 +1,251 @@
+---
+# yaml-language-server: $schema=https://raw.githubusercontent.com/bjw-s/helm-charts/main/charts/other/app-template/schemas/helmrelease-helm-v5.schema.json
+apiVersion: helm.toolkit.fluxcd.io/v2
+kind: HelmRelease
+metadata:
+  name: &app theia
+spec:
+  interval: 15m
+  chartRef:
+    kind: OCIRepository
+    name: app-template
+  maxHistory: 3
+  values:
+    global:
+      nameOverride: *app
+
+    serviceAccount:
+      theia: {}
+
+    defaultPodOptions:
+      automountServiceAccountToken: true
+      enableServiceLinks: true
+      hostname: "theia"
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: &uid 1000
+        runAsGroup: *uid
+        fsGroup: *uid
+        fsGroupChangePolicy: OnRootMismatch
+        supplementalGroups: [ 34, 10000 ]
+        seccompProfile: { type: RuntimeDefault }
+      affinity:
+        podAntiAffinity:
+          preferredDuringSchedulingIgnoredDuringExecution:
+          - podAffinityTerm:
+              labelSelector:
+                matchExpressions:
+                - key: app.kubernetes.io/instance
+                  operator: In
+                  values:
+                  - "theia"
+              topologyKey: kubernetes.io/hostname
+            weight: 1
+      nodeSelector:
+        kubernetes.io/arch: "amd64"
+
+    controllers:
+      theia:
+        annotations:
+          reloader.stakater.com/auto: "true"
+
+        serviceAccount:
+          identifier: theia
+
+        initContainers:
+          install-agy:
+            image:
+              repository: ghcr.io/eclipse-theia/theia-ide/theia-ide
+              tag: "1.77.0@sha256:b6322ffbd98d199a116b2cb9d50a2f4f9321823413800042ebf09e92b8305bc0"
+              pullPolicy: IfNotPresent
+            command:
+              - /bin/bash
+              - -c
+              - |
+                set -euo pipefail
+                if [ ! -x "/home/coder/.local/bin/agy" ]; then
+                  echo "Installing Antigravity CLI (agy)..."
+                  curl -fsSL https://antigravity.google/cli/install.sh | bash
+                else
+                  echo "Antigravity CLI already installed: $(/home/coder/.local/bin/agy --version)"
+                  # Uncomment below if you also want agy to auto-update on every pod restart:
+                  # /home/coder/.local/bin/agy update || true
+                fi
+            env:
+              HOME: "/home/coder"
+
+        containers:
+          app:
+            image:
+              repository: ghcr.io/eclipse-theia/theia-ide/theia-ide
+              tag: "1.77.0@sha256:b6322ffbd98d199a116b2cb9d50a2f4f9321823413800042ebf09e92b8305bc0"
+              pullPolicy: IfNotPresent
+            args:
+              - /home/coder
+              - --hostname=0.0.0.0
+            env:
+              TZ: America/Los_Angeles
+              HOME: "/home/coder"
+              SHELL: "/bin/bash"
+              SSH_AUTH_SOCK: ""
+              KUBERNETES_SERVICE_HOST: "cluster-2.${SECRET_DOMAIN}"
+              KUBERNETES_SERVICE_PORT: 6443
+              ATUIN_SYNC_ADDRESS: https://atuin.${SECRET_DOMAIN}
+              SOPS_AGE_KEY:
+                valueFrom:
+                  secretKeyRef:
+                    name: "theia-secret"
+                    key: "age.agekey"
+            envFrom:
+            - secretRef:
+                name: "{{ .Release.Name }}-secret-env"
+
+    service:
+      app:
+        controller: *app
+        ports:
+          http:
+            port: &port 3000
+      ssh:
+        enabled: true
+        primary: false
+        controller: *app
+        type: LoadBalancer
+        externalTrafficPolicy: Cluster
+        ipFamilyPolicy: PreferDualStack
+        ipFamilies:
+          - IPv4
+          - IPv6
+        annotations:
+          coredns.io/hostname: "theia-ssh.${SECRET_DOMAIN}"
+          lbipam.cilium.io/ips: "10.200.2.149,fd00:200:2::149"
+        ports:
+          http:
+            enabled: true
+            port: 22
+            targetPort: 2222
+            protocol: TCP
+          ssh2:
+            port: 22222
+
+    persistence:
+      config:
+        enabled: true
+        existingClaim: ${VOLSYNC_CLAIM}
+        globalMounts:
+        - subPath: "data"
+          path: "/home/coder"
+        - subPath: "ssh"
+          path: "/home/coder/.ssh" # override secret mount perms
+        - subPath: "nix-var"
+          path: "/nix/var"
+      misc:
+        # not backed up
+        enabled: true
+        existingClaim: ${VOLSYNC_CLAIM}-no-backup
+        globalMounts:
+        - subPath: "ignore"
+          path: "/home/coder/ignore"
+        - subPath: "brew"
+          path: "/home/linuxbrew"
+        - subPath: "nix"
+          path: "/nix/store"
+        - subPath: "cache"
+          path: "/home/coder/.cache"
+        - subPath: "local"
+          path: "/home/coder/.local"
+        - subPath: "mise"
+          path: "/home/coder/.local/share/mise"
+        - subPath: "go"
+          path: "/home/coder/go"
+      tmp:
+        enabled: true
+        type: emptyDir
+        medium: Memory
+        globalMounts:
+        - subPath: "tmp"
+          path: "/tmp"
+          readOnly: false
+      secrets:
+        enabled: true
+        type: secret
+        name: "theia-secret"
+        advancedMounts:
+          theia:
+            app:
+            - subPath: "ssh-privkey"
+              path: "/home/coder/.ssh/id_ed25519"
+              readOnly: true
+            - subPath: "ssh-pubkey"
+              path: "/home/coder/.ssh/id_ed25519.pub"
+              readOnly: true
+            - subPath: "age.agekey"
+              path: "/home/coder/.config/sops/age/keys.txt"
+              readOnly: true
+      talos-admin:
+        enabled: true
+        type: secret
+        name: "talos"
+        defaultMode: 400
+        advancedMounts:
+          theia:
+            app:
+            - path: "/var/run/secrets/talos.dev"
+              readOnly: true
+            - path: "/home/coder/.talos"
+              readOnly: true
+      # CephFS folder mounts
+      backup-main-folder:
+        enabled: true
+        existingClaim: ceph-filesystem-${APP}-backups-main-folder
+        advancedMounts:
+          theia:
+            app:
+            - path: /mnt/unionfs/backup
+      music:
+        enabled: false
+        existingClaim: ceph-filesystem-${APP}-music
+        advancedMounts:
+          theia:
+            app:
+            - path: /mnt/unionfs/Media/Music/
+      movies:
+        enabled: false
+        existingClaim: ceph-filesystem-${APP}-movies
+        advancedMounts:
+          theia:
+            app:
+            - path: /mnt/unionfs/Media/Movies/
+      tv:
+        enabled: false
+        existingClaim: ceph-filesystem-${APP}-tv
+        advancedMounts:
+          theia:
+            app:
+            - path: /mnt/unionfs/Media/TV
+      media:
+        enabled: true
+        existingClaim: ceph-filesystem-${APP}-media
+        advancedMounts:
+          theia:
+            app:
+            - path: /mnt/unionfs/Media
+      downloads:
+        enabled: true
+        existingClaim: ceph-filesystem-${APP}-downloads
+        advancedMounts:
+          theia:
+            app:
+            - path: /mnt/unionfs/downloads
+
+    route:
+      app:
+        hostnames: [ "{{ .Release.Name }}.${SECRET_DOMAIN}" ]
+        parentRefs:
+        - name: envoy-external
+          namespace: network
+          sectionName: https
+        rules:
+        - backendRefs:
+          - identifier: app
+            port: *port
