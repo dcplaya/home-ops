@@ -64,7 +64,7 @@ spec:
               - |
                 set -euo pipefail
                 mkdir -p /home/coder/.local/bin
-                export PATH="/home/coder/.local/bin:${PATH}"
+                export PATH="/home/coder/.local/bin:$PATH"
 
                 # 1. Antigravity CLI (agy)
                 if [ ! -x "/home/coder/.local/bin/agy" ]; then
@@ -82,20 +82,54 @@ spec:
                   echo "mise already installed: $(/home/coder/.local/bin/mise --version)"
                 fi
 
-                # 3. atuin (shell history sync) via mise
-                if ! /home/coder/.local/bin/mise which atuin >/dev/null 2>&1; then
-                  echo "Installing atuin via mise..."
-                  /home/coder/.local/bin/mise use -g -y atuin
+                # 3. Global CLI & Kubernetes tools via mise (persisted on no-backup misc PVC)
+                missing=""
+                while read -r bin spec; do
+                  [ -z "$bin" ] && continue
+                  if ! /home/coder/.local/bin/mise which "$bin" >/dev/null 2>&1; then
+                    missing="$missing $spec"
+                  fi
+                done <<'EOF'
+                atuin aqua:atuinsh/atuin
+                k9s aqua:derailed/k9s
+                kubectl aqua:kubernetes/kubectl
+                helm aqua:helm/helm
+                helmfile aqua:helmfile/helmfile
+                kustomize aqua:kubernetes-sigs/kustomize
+                kubeconform aqua:yannh/kubeconform
+                flux aqua:fluxcd/flux2
+                talosctl aqua:siderolabs/talos
+                talhelper aqua:budimanjojo/talhelper
+                cilium aqua:cilium/cilium-cli
+                sops aqua:getsops/sops
+                age aqua:FiloSottile/age
+                task aqua:go-task/task
+                jq aqua:jqlang/jq
+                yq aqua:mikefarah/yq
+                gh aqua:cli/cli
+                rg aqua:BurntSushi/ripgrep
+                EOF
+                if [ -n "$missing" ]; then
+                  echo "Installing tools via mise:$missing"
+                  /home/coder/.local/bin/mise use -g -y $missing
                 else
-                  echo "atuin already installed: $(/home/coder/.local/bin/mise exec -- atuin --version)"
+                  echo "All global mise tools already installed"
                 fi
+                ln -sf "$(/home/coder/.local/bin/mise which rg)" /home/coder/.local/bin/rg
 
                 # 4. Ensure ~/.bashrc activates PATH, mise, and atuin (idempotent)
                 BASHRC="/home/coder/.bashrc"
-                touch "${BASHRC}"
-                grep -qF '/home/coder/.local/bin' "${BASHRC}" || echo 'export PATH="/home/coder/.local/bin:$PATH"' >> "${BASHRC}"
-                grep -qF 'mise activate bash' "${BASHRC}" || echo 'eval "$(/home/coder/.local/bin/mise activate bash)"' >> "${BASHRC}"
-                grep -qF 'atuin init bash' "${BASHRC}" || echo 'if command -v atuin >/dev/null 2>&1; then eval "$(atuin init bash)"; fi' >> "${BASHRC}"
+                touch "$BASHRC"
+                grep -qF '/home/coder/.local/bin' "$BASHRC" || echo 'export PATH="/home/coder/.local/bin:$PATH"' >> "$BASHRC"
+                grep -qF 'mise activate bash' "$BASHRC" || echo 'eval "$(/home/coder/.local/bin/mise activate bash)"' >> "$BASHRC"
+                grep -qF 'atuin init bash' "$BASHRC" || echo 'if command -v atuin >/dev/null 2>&1; then eval "$(atuin init bash)"; fi' >> "$BASHRC"
+
+                # 5. Install SSH keys with 0600 permissions (OpenSSH reads /home/node/.ssh from /etc/passwd)
+                if [ -f "/var/run/secrets/theia/ssh-privkey" ]; then
+                  install -m 700 -d /home/coder/.ssh
+                  install -m 600 /var/run/secrets/theia/ssh-privkey /home/coder/.ssh/id_ed25519
+                  install -m 644 /var/run/secrets/theia/ssh-pubkey /home/coder/.ssh/id_ed25519.pub
+                fi
             env:
               HOME: "/home/coder"
 
@@ -161,7 +195,9 @@ spec:
         - subPath: "data"
           path: "/home/coder"
         - subPath: "ssh"
-          path: "/home/coder/.ssh" # override secret mount perms
+          path: "/home/coder/.ssh"
+        - subPath: "ssh"
+          path: "/home/node/.ssh" # OpenSSH reads /etc/passwd home dir for UID 1000 (node)
         - subPath: "nix-var"
           path: "/nix/var"
       misc:
@@ -197,13 +233,10 @@ spec:
         name: "theia-secret"
         advancedMounts:
           theia:
+            init-tools:
+            - path: "/var/run/secrets/theia"
+              readOnly: true
             app:
-            - subPath: "ssh-privkey"
-              path: "/home/coder/.ssh/id_ed25519"
-              readOnly: true
-            - subPath: "ssh-pubkey"
-              path: "/home/coder/.ssh/id_ed25519.pub"
-              readOnly: true
             - subPath: "age.agekey"
               path: "/home/coder/.config/sops/age/keys.txt"
               readOnly: true
