@@ -1,0 +1,174 @@
+---
+# yaml-language-server: $schema=https://json.schemastore.org/github-workflow.json
+name: "Security & Lint"
+
+on:
+  workflow_dispatch:
+  pull_request:
+    branches: ["main"]
+    paths:
+      - ".github/workflows/**"
+      - "scripts/**"
+      - ".shellcheckrc"
+      - ".renovaterc.json5"
+      - "ESPHomeConfigs/**"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+env:
+  # renovate: datasource=github-releases depName=koalaman/shellcheck
+  SHELLCHECK_VERSION: "0.11.0"
+
+jobs:
+  changes:
+    name: Detect Changes
+    runs-on: ubuntu-latest
+    outputs:
+      workflows: ${{ steps.filter.outputs.workflows }}
+      scripts: ${{ steps.filter.outputs.scripts }}
+      renovate: ${{ steps.filter.outputs.renovate }}
+      esphome: ${{ steps.filter.outputs.esphome }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Detect changed paths
+        id: filter
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+        run: |
+          set -euo pipefail
+          if [[ "${EVENT_NAME}" == "workflow_dispatch" ]]; then
+            echo "workflows=true" >> "${GITHUB_OUTPUT}"
+            echo "scripts=true" >> "${GITHUB_OUTPUT}"
+            echo "renovate=true" >> "${GITHUB_OUTPUT}"
+            echo "esphome=true" >> "${GITHUB_OUTPUT}"
+            exit 0
+          fi
+
+          changed="$(git diff --name-only "${BASE_SHA}...HEAD")"
+          echo "Changed files:"
+          echo "${changed}"
+
+          check_path() {
+            local key="$1"
+            local pattern="$2"
+            if echo "${changed}" | grep -qE "${pattern}"; then
+              echo "${key}=true" >> "${GITHUB_OUTPUT}"
+            else
+              echo "${key}=false" >> "${GITHUB_OUTPUT}"
+            fi
+          }
+
+          check_path workflows '^\.github/workflows/'
+          check_path scripts '^(scripts/|\.shellcheckrc$|\.github/workflows/lint\.yaml$)'
+          check_path renovate '^(\.renovaterc\.json5$|\.github/workflows/lint\.yaml$)'
+          check_path esphome '^(ESPHomeConfigs/|\.github/workflows/lint\.yaml$)'
+
+  zizmor:
+    name: Workflow Security Audit (zizmor)
+    needs: changes
+    if: ${{ needs.changes.outputs.workflows == 'true' }}
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Run zizmor
+        uses: zizmorcore/zizmor-action@1b4550e929643b8b26a62303c6bd64814271a4f1 # v0.9.2
+        with:
+          advanced-security: false
+          annotations: true
+
+  shellcheck:
+    name: ShellCheck Scripts
+    needs: changes
+    if: ${{ needs.changes.outputs.scripts == 'true' }}
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Setup Mise
+        uses: jdx/mise-action@7e2b3c3d1450331892809a84e22e30e3f52c1e92 # v5.5.0
+        env:
+          GITHUB_TOKEN: "${{ secrets.GITHUB_TOKEN }}"
+        with:
+          cache: true
+          install: false
+
+      - name: Run ShellCheck
+        env:
+          MISE_GITHUB_TOKEN: "${{ secrets.GITHUB_TOKEN }}"
+        run: |
+          set -euo pipefail
+          mapfile -t files < <(find scripts -type f -name '*.sh' | sort)
+          if [[ "${#files[@]}" -eq 0 ]]; then
+            echo "No shell scripts found."
+            exit 0
+          fi
+          mise exec "aqua:koalaman/shellcheck@${SHELLCHECK_VERSION}" -- shellcheck "${files[@]}"
+
+  renovate-config:
+    name: Validate Renovate Config
+    needs: changes
+    if: ${{ needs.changes.outputs.renovate == 'true' }}
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Validate .renovaterc.json5
+        run: |
+          set -euo pipefail
+          npx --yes --package renovate -- renovate-config-validator --strict
+
+  esphome:
+    name: Validate ESPHome Configs
+    needs: changes
+    if: ${{ needs.changes.outputs.esphome == 'true' }}
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Validate ESPHome YAML files
+        run: |
+          set -euo pipefail
+          python3 -m pip install --quiet esphome
+
+          # Generate placeholder secrets.yaml for any !secret references
+          {
+            grep -roh '!secret [a-zA-Z0-9_-]*' ESPHomeConfigs/ | awk '{print $2}' | sort -u | while IFS= read -r key; do
+              [[ -z "${key}" ]] && continue
+              if [[ "${key}" == *"encryption"* ]]; then
+                echo "${key}: \"AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=\""
+              else
+                echo "${key}: \"ci-placeholder\""
+              fi
+            done
+          } > ESPHomeConfigs/secrets.yaml
+
+          shopt -s nullglob
+          for cfg in ESPHomeConfigs/*.yaml; do
+            [[ "$(basename "${cfg}")" == "secrets.yaml" ]] && continue
+            echo "Validating ${cfg}..."
+            esphome config "${cfg}" >/dev/null
+          done
