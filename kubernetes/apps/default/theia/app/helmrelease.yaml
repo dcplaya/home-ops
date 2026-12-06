@@ -64,7 +64,7 @@ spec:
               - |
                 set -euo pipefail
                 mkdir -p /home/coder/.local/bin
-                export PATH="/home/coder/.local/bin:${PATH}"
+                export PATH="/home/coder/.local/bin:$PATH"
 
                 # 1. Antigravity CLI (agy)
                 if [ ! -x "/home/coder/.local/bin/agy" ]; then
@@ -83,46 +83,44 @@ spec:
                 fi
 
                 # 3. Global CLI & Kubernetes tools via mise (persisted on no-backup misc PVC)
-                tools=(
-                  "atuin:aqua:atuinsh/atuin"
-                  "k9s:aqua:derailed/k9s"
-                  "kubectl:aqua:kubernetes/kubectl"
-                  "helm:aqua:helm/helm"
-                  "helmfile:aqua:helmfile/helmfile"
-                  "kustomize:aqua:kubernetes-sigs/kustomize"
-                  "kubeconform:aqua:yannh/kubeconform"
-                  "flux:aqua:fluxcd/flux2"
-                  "talosctl:aqua:siderolabs/talos"
-                  "talhelper:aqua:budimanjojo/talhelper"
-                  "cilium:aqua:cilium/cilium-cli"
-                  "sops:aqua:getsops/sops"
-                  "age:aqua:FiloSottile/age"
-                  "task:aqua:go-task/task"
-                  "jq:aqua:jqlang/jq"
-                  "yq:aqua:mikefarah/yq"
-                  "gh:aqua:cli/cli"
-                )
-                missing=()
-                for entry in "${tools[@]}"; do
-                  bin="${entry%%:*}"
-                  spec="${entry#*:}"
-                  if ! /home/coder/.local/bin/mise which "${bin}" >/dev/null 2>&1; then
-                    missing+=("${spec}")
+                missing=""
+                while read -r bin spec; do
+                  [ -z "$bin" ] && continue
+                  if ! /home/coder/.local/bin/mise which "$bin" >/dev/null 2>&1; then
+                    missing="$missing $spec"
                   fi
-                done
-                if [ "${#missing[@]}" -gt 0 ]; then
-                  echo "Installing tools via mise: ${missing[*]}"
-                  /home/coder/.local/bin/mise use -g -y "${missing[@]}"
+                done <<'EOF'
+                atuin aqua:atuinsh/atuin
+                k9s aqua:derailed/k9s
+                kubectl aqua:kubernetes/kubectl
+                helm aqua:helm/helm
+                helmfile aqua:helmfile/helmfile
+                kustomize aqua:kubernetes-sigs/kustomize
+                kubeconform aqua:yannh/kubeconform
+                flux aqua:fluxcd/flux2
+                talosctl aqua:siderolabs/talos
+                talhelper aqua:budimanjojo/talhelper
+                cilium aqua:cilium/cilium-cli
+                sops aqua:getsops/sops
+                age aqua:FiloSottile/age
+                task aqua:go-task/task
+                jq aqua:jqlang/jq
+                yq aqua:mikefarah/yq
+                gh aqua:cli/cli
+                EOF
+                if [ -n "$missing" ]; then
+                  echo "Installing tools via mise:$missing"
+                  /home/coder/.local/bin/mise use -g -y $missing
                 else
                   echo "All global mise tools already installed"
                 fi
 
                 # 4. Ensure ~/.bashrc activates PATH, mise, and atuin (idempotent)
                 BASHRC="/home/coder/.bashrc"
-                touch "${BASHRC}"
-                grep -qF '/home/coder/.local/bin' "${BASHRC}" || echo 'export PATH="/home/coder/.local/bin:$PATH"' >> "${BASHRC}"
-                grep -qF 'mise activate bash' "${BASHRC}" || echo 'eval "$(/home/coder/.local/bin/mise activate bash)"' >> "${BASHRC}"
-                grep -qF 'atuin init bash' "${BASHRC}" || echo 'if command -v atuin >/dev/null 2>&1; then eval "$(atuin init bash)"; fi' >> "${BASHRC}"
+                touch "$BASHRC"
+                grep -qF '/home/coder/.local/bin' "$BASHRC" || echo 'export PATH="/home/coder/.local/bin:$PATH"' >> "$BASHRC"
+                grep -qF 'mise activate bash' "$BASHRC" || echo 'eval "$(/home/coder/.local/bin/mise activate bash)"' >> "$BASHRC"
+                grep -qF 'atuin init bash' "$BASHRC" || echo 'if command -v atuin >/dev/null 2>&1; then eval "$(atuin init bash)"; fi' >> "$BASHRC"
 
                 # 5. Install SSH keys with 0600 permissions (OpenSSH reads /home/node/.ssh from /etc/passwd)
                 if [ -f "/var/run/secrets/theia/ssh-privkey" ]; then
