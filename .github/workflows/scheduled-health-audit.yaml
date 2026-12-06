@@ -1,0 +1,190 @@
+---
+# yaml-language-server: $schema=https://json.schemastore.org/github-workflow.json
+name: "Scheduled Cluster Health Audit"
+
+on:
+  workflow_dispatch:
+  schedule:
+    - cron: "0 14 * * *" # Daily at 06:00 America/Los_Angeles (14:00 UTC)
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}
+  cancel-in-progress: true
+
+jobs:
+  audit:
+    name: Daily Cluster Health Audit
+    runs-on: home-ops-runner
+    timeout-minutes: 10
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Setup kubectl and jq
+        uses: jdx/mise-action@7e2b3c3d1450331892809a84e22e30e3f52c1e92 # v5.5.0
+        env:
+          GITHUB_TOKEN: "${{ secrets.GITHUB_TOKEN }}"
+        with:
+          cache: true
+          install_args: aqua:kubernetes/kubectl aqua:jqlang/jq
+
+      - name: Audit Flux, VolSync, ExternalSecrets, Certs, Cilium BGP, and Ceph
+        run: |
+          set -euo pipefail
+          unset KUBECONFIG
+
+          failed=0
+          warnings=0
+
+          # 1. Flux Kustomizations & HelmReleases
+          bad_flux="$(
+            {
+              kubectl get kustomizations.kustomize.toolkit.fluxcd.io -A -o json | jq -r '
+                .items[]
+                | (.status.conditions // [] | map(select(.type=="Ready")) | .[0]) as $r
+                | select($r.status != "True")
+                | "- Kustomization `\(.metadata.namespace)/\(.metadata.name)`: \($r.status // "Unknown") (\($r.reason // "")) — \($r.message // "")"
+              '
+              kubectl get helmreleases.helm.toolkit.fluxcd.io -A -o json | jq -r '
+                .items[]
+                | (.status.conditions // [] | map(select(.type=="Ready")) | .[0]) as $r
+                | select($r.status != "True")
+                | "- HelmRelease `\(.metadata.namespace)/\(.metadata.name)`: \($r.status // "Unknown") (\($r.reason // "")) — \($r.message // "")"
+              '
+            }
+          )"
+
+          # 2. VolSync ReplicationSources (unhealthy or stale > 36h)
+          bad_volsync="$(
+            kubectl get replicationsources.volsync.backube -A -o json | jq -r '
+              (now - 129600) as $cutoff
+              | .items[]
+              | (.status.lastSyncTime // "") as $last
+              | (.status.conditions // [] | map(select(.type=="Synchronizing")) | .[0]) as $sync
+              | if $last == "" then
+                  "- `\(.metadata.namespace)/\(.metadata.name)`: never synced"
+                elif ($last | fromdateiso8601) < $cutoff then
+                  "- `\(.metadata.namespace)/\(.metadata.name)`: stale lastSyncTime `\($last)` (>36h)"
+                elif ($sync != null and $sync.reason == "Error") then
+                  "- `\(.metadata.namespace)/\(.metadata.name)`: sync error — \($sync.message // "")"
+                else empty end
+            '
+          )"
+
+          # 3. ExternalSecrets
+          bad_es="$(
+            kubectl get externalsecrets.external-secrets.io -A -o json | jq -r '
+              .items[]
+              | (.status.conditions // [] | map(select(.type=="Ready")) | .[0]) as $r
+              | select($r.status != "True")
+              | "- `\(.metadata.namespace)/\(.metadata.name)`: \($r.status // "Unknown") (\($r.reason // "")) — \($r.message // "")"
+            '
+          )"
+
+          # 4. cert-manager Certificates (not Ready or expiring within 14d)
+          bad_certs="$(
+            kubectl get certificates.cert-manager.io -A -o json | jq -r '
+              (now + 1209600) as $soon
+              | .items[]
+              | (.status.conditions // [] | map(select(.type=="Ready")) | .[0]) as $r
+              | (.status.notAfter // "") as $exp
+              | if $r.status != "True" then
+                  "- `\(.metadata.namespace)/\(.metadata.name)`: not Ready (\($r.reason // "")) — \($r.message // "")"
+                elif ($exp != "" and ($exp | fromdateiso8601) < $soon) then
+                  "- `\(.metadata.namespace)/\(.metadata.name)`: expires soon (`\($exp)`)"
+                else empty end
+            '
+          )"
+
+          # 5. Cilium BGP sessions (both IPv4 and IPv6 peers established on every node)
+          bad_bgp="$(
+            kubectl get ciliumbgpnodeconfigs.cilium.io -o json | jq -r '
+              .items[]
+              | .metadata.name as $node
+              | (.status.bgpInstances // [])[]
+              | (.peers // [])[]
+              | select(.peeringState != "established")
+              | "- `\($node)` peer `\(.name)` (`\(.peerAddress // "unknown")`): state=`\(.peeringState // "unknown")`"
+            '
+          )"
+
+          # 6. Rook-Ceph health (fail on HEALTH_ERR, warn on HEALTH_WARN)
+          ceph_err="$(
+            kubectl get cephclusters.ceph.rook.io -A -o json | jq -r '
+              .items[]
+              | select(.status.ceph.health == "HEALTH_ERR" or .status.phase != "Ready")
+              | "- `\(.metadata.namespace)/\(.metadata.name)`: phase=`\(.status.phase // "Unknown")`, health=`\(.status.ceph.health // "Unknown")`"
+            '
+          )"
+          ceph_warn="$(
+            kubectl get cephclusters.ceph.rook.io -A -o json | jq -r '
+              .items[]
+              | select(.status.ceph.health == "HEALTH_WARN")
+              | "- `\(.metadata.namespace)/\(.metadata.name)`: `HEALTH_WARN` (advisory)"
+            '
+          )"
+
+          {
+            echo "## Daily Cluster Health Audit ($(date -u '+%Y-%m-%d %H:%M UTC'))"
+            echo ""
+            if [[ -n "${bad_flux}" ]]; then
+              echo "### Unhealthy Flux Resources"
+              echo "${bad_flux}"
+              echo ""
+              failed=1
+            fi
+            if [[ -n "${bad_volsync}" ]]; then
+              echo "### VolSync Backup Issues"
+              echo "${bad_volsync}"
+              echo ""
+              failed=1
+            fi
+            if [[ -n "${bad_es}" ]]; then
+              echo "### Unhealthy ExternalSecrets"
+              echo "${bad_es}"
+              echo ""
+              failed=1
+            fi
+            if [[ -n "${bad_certs}" ]]; then
+              echo "### Certificate Issues"
+              echo "${bad_certs}"
+              echo ""
+              failed=1
+            fi
+            if [[ -n "${bad_bgp}" ]]; then
+              echo "### Cilium BGP Session Issues (check IPv4/IPv6 peering & ISP prefix)"
+              echo "${bad_bgp}"
+              echo ""
+              failed=1
+            fi
+            if [[ -n "${ceph_err}" ]]; then
+              echo "### Rook-Ceph Critical Health"
+              echo "${ceph_err}"
+              echo ""
+              failed=1
+            fi
+            if [[ -n "${ceph_warn}" ]]; then
+              echo "### Rook-Ceph Advisories"
+              echo "${ceph_warn}"
+              echo ""
+              warnings=1
+            fi
+            if [[ "${failed}" -eq 0 ]]; then
+              echo "All audited Flux resources, VolSync backups, ExternalSecrets, certificates, and Cilium IPv4/IPv6 BGP peers are healthy."
+              if [[ "${warnings}" -ne 0 ]]; then
+                echo "(See Ceph advisory above.)"
+              fi
+            fi
+          } >> "${GITHUB_STEP_SUMMARY}"
+
+          cat "${GITHUB_STEP_SUMMARY}"
+
+          if [[ "${failed}" -ne 0 ]]; then
+            echo "Daily cluster health audit failed — see summary above." >&2
+            exit 1
+          fi
