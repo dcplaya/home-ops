@@ -55,8 +55,8 @@ spec:
         initContainers:
           install-agy:
             image:
-              repository: ghcr.io/eclipse-theia/theia-ide/theia-ide
-              tag: "1.77.0@sha256:b6322ffbd98d199a116b2cb9d50a2f4f9321823413800042ebf09e92b8305bc0"
+              repository: docker.io/library/buildpack-deps
+              tag: "bookworm-curl@sha256:47829a8a72a39ce95fd43d0676572a3e6b7488caa2d6cadae9fe90b0ff77e755"
               pullPolicy: IfNotPresent
             command:
               - /bin/bash
