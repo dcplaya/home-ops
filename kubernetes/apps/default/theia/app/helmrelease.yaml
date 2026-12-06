@@ -55,8 +55,8 @@ spec:
         initContainers:
           install-agy:
             image:
-              repository: ghcr.io/coder/code-server
-              tag: "4.145.2@sha256:09565f9e07f5624554e295e8bab0e2fec4a7c533eb3cff459ed6596a4d3d7c1c"
+              repository: docker.io/library/buildpack-deps
+              tag: "bookworm-curl@sha256:47829a8a72a39ce95fd43d0676572a3e6b7488caa2d6cadae9fe90b0ff77e755"
               pullPolicy: IfNotPresent
             command:
               - /bin/bash
