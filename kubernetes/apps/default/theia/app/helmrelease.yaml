@@ -82,7 +82,17 @@ spec:
                   echo "mise already installed: $(/home/coder/.local/bin/mise --version)"
                 fi
 
-                # 3. Global CLI & Kubernetes tools via mise (persisted on no-backup misc PVC)
+                # 3. atuin (static musl build — theia-ide is Debian Bookworm / glibc 2.36)
+                /home/coder/.local/bin/mise unuse -g aqua:atuinsh/atuin 2>/dev/null || true
+                if [ ! -x "/home/coder/.local/bin/atuin" ] || ! /home/coder/.local/bin/atuin --version >/dev/null 2>&1; then
+                  echo "Installing static musl atuin..."
+                  curl -fsSL https://github.com/atuinsh/atuin/releases/latest/download/atuin-x86_64-unknown-linux-musl.tar.gz \
+                    | tar -xz --strip-components=1 -C /home/coder/.local/bin --wildcards '*/atuin'
+                else
+                  echo "atuin already installed: $(/home/coder/.local/bin/atuin --version)"
+                fi
+
+                # 4. Global CLI & Kubernetes tools via mise (persisted on no-backup misc PVC)
                 missing=""
                 while read -r bin spec; do
                   [ -z "$bin" ] && continue
@@ -90,7 +100,6 @@ spec:
                     missing="$missing $spec"
                   fi
                 done <<'EOF'
-                atuin aqua:atuinsh/atuin
                 k9s aqua:derailed/k9s
                 kubectl aqua:kubernetes/kubectl
                 helm aqua:helm/helm
@@ -221,8 +230,6 @@ spec:
           path: "/home/coder/.cache"
         - subPath: "local"
           path: "/home/coder/.local"
-        - subPath: "mise"
-          path: "/home/coder/.local/share/mise"
         - subPath: "go"
           path: "/home/coder/go"
       tmp:
