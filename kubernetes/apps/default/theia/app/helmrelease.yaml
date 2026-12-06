@@ -134,11 +134,16 @@ spec:
                 grep -qF 'mise activate bash' "$BASHRC" || echo 'eval "$(/home/coder/.local/bin/mise activate bash)"' >> "$BASHRC"
                 grep -qF 'atuin init bash' "$BASHRC" || echo 'if command -v atuin >/dev/null 2>&1; then eval "$(atuin init bash)"; fi' >> "$BASHRC"
 
-                # 5. Install SSH and SOPS age keys with 0600 permissions
-                #    (avoids kubelet creating parent dirs as root:root and OpenSSH rejecting 0644)
+                # 6. Install SSH and SOPS age keys with 0600 permissions
+                #    (avoids kubelet creating parent dirs as root:root, OpenSSH rejecting 0644,
+                #     and single-line/CRLF keys flattened by 1Password)
                 if [ -f "/var/run/secrets/theia/ssh-privkey" ]; then
                   mkdir -p /home/coder/.ssh
-                  install -m 600 /var/run/secrets/theia/ssh-privkey /home/coder/.ssh/id_ed25519
+                  tr -d '\r' < /var/run/secrets/theia/ssh-privkey \
+                    | sed -E 's/(-----BEGIN [A-Z0-9 ]+-----) */\1\n/; s/ *(-----END [A-Z0-9 ]+-----)/\n\1\n/' \
+                    | sed -E '/-----/!s/ +/\n/g' \
+                    | awk 'NF' > /home/coder/.ssh/id_ed25519
+                  chmod 600 /home/coder/.ssh/id_ed25519
                   install -m 644 /var/run/secrets/theia/ssh-pubkey /home/coder/.ssh/id_ed25519.pub
                 fi
                 if [ -f "/var/run/secrets/theia/age.agekey" ]; then
