@@ -9,8 +9,8 @@ components:
 - ../../components/sops
 
 resources:
+- ./agregarr/ks.yaml
 - ./autopulse/ks.yaml
-- ./kometa/ks.yaml
 - ./plex/ks.yaml
 - ./plex-auto-languages/ks.yaml
 - ./tautulli/ks.yaml
