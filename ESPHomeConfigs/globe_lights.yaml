@@ -6,29 +6,65 @@ esp8266:
     version: recommended
   restore_from_flash: true
 
+preferences:
+  flash_write_interval: 5min
+
 logger:
+  baud_rate: 0
+  level: INFO
 
 web_server:
   port: 80
+  version: 3
+  local: false
 
 api:
   encryption:
     key: ${api_encryption_key}
+  reboot_timeout: 0s
 
 ota:
   - platform: esphome
     password: ${ota_password}
 
+safe_mode:
+  boot_is_good_after: 1min
+  num_attempts: 10
+  reboot_timeout: 5min
+
 wifi:
   ssid: ${wifi_ssid}
   password: ${wifi_password}
   domain: ${wifi_domain}
+  min_auth_mode: WPA2
+  reboot_timeout: 15min
+  ap_timeout: 5min
 
   ap:
     ssid: "${device_name} Fallback"
     password: ${ota_password}
 
 captive_portal:
+
+button:
+  - platform: restart
+    name: "Restart"
+    entity_category: config
+
+  - platform: safe_mode
+    name: "Restart (Safe Mode)"
+    entity_category: config
+
+sensor:
+  - platform: wifi_signal
+    name: "Wi-Fi Signal"
+    update_interval: 60s
+    entity_category: diagnostic
+
+  - platform: uptime
+    name: "Uptime"
+    update_interval: 60s
+    entity_category: diagnostic
 
 output:
   - platform: esp8266_pwm
@@ -69,6 +105,8 @@ light:
     warm_white: output_wwhite
     cold_white_color_temperature: 5000 K
     warm_white_color_temperature: 2000 K
+    color_interlock: true
+    constant_brightness: true
 
     default_transition_length: 0.5s
 
