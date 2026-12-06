@@ -161,7 +161,7 @@ spec:
               tag: "1.77.0@sha256:b6322ffbd98d199a116b2cb9d50a2f4f9321823413800042ebf09e92b8305bc0"
               pullPolicy: IfNotPresent
             args:
-              - /home/coder/GitProjects/home-ops
+              - /home/coder/GitProjects/home-ops.theia-workspace
               - --hostname=0.0.0.0
             env:
               TZ: America/Los_Angeles
