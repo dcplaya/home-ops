@@ -64,6 +64,8 @@ template:
           message: "{{ trigger.event.data.message | default('') }}"
           updated: "{{ trigger.event.data.updated | default('') }}"
           now_playing: "{{ trigger.event.data.now_playing | default([]) }}"
+          up_next: "{{ trigger.event.data.up_next | default([]) }}"
+          excluded_playlists: "{{ trigger.event.data.excluded_playlists | default(['Shuffie Favies']) }}"
           stats: "{{ trigger.event.data.stats | default({}) }}"
           watched: "{{ trigger.event.data.watched | default([]) }}"
           users: "{{ trigger.event.data.users | default({'drew': 'Drew', 'cara': 'Cara'}) }}"
@@ -127,6 +129,8 @@ script:
                 'message': 'Unexpected sync output (rc=' ~ (plex_res.returncode | default(-1)) ~ ')',
                 'updated': now().strftime('%Y-%m-%d %H:%M:%S'),
                 'now_playing': [],
+                'up_next': [],
+                'excluded_playlists': ['Shuffie Favies'],
                 'stats': {},
                 'watched': [],
                 'users': {'drew': 'Drew', 'cara': 'Cara'}
@@ -140,6 +144,8 @@ script:
           message: "{{ parsed.message }}"
           updated: "{{ parsed.updated }}"
           now_playing: "{{ parsed.now_playing }}"
+          up_next: "{{ parsed.up_next | default([]) }}"
+          excluded_playlists: "{{ parsed.excluded_playlists | default(['Shuffie Favies']) }}"
           stats: "{{ parsed.stats }}"
           watched: "{{ parsed.watched }}"
           users: "{{ parsed.users }}"

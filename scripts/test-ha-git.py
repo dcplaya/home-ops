@@ -20,6 +20,7 @@ from pathlib import Path
 REPO_ROOT = Path(__file__).resolve().parent.parent
 HA_DIR = Path(os.environ.get("HA_TEST_DIR", str(REPO_ROOT / "HomeAssistant")))
 HA_GIT_PATH = HA_DIR / "scripts" / "ha_git.py"
+PLEX_MEDIA_PATH = HA_DIR / "scripts" / "plex_media.py"
 VALIDATOR_PATH = REPO_ROOT / "scripts" / "validate-home-assistant.py"
 ESPHOME_VALIDATOR_PATH = REPO_ROOT / "scripts" / "validate-ha-esphome.py"
 
@@ -35,7 +36,8 @@ def _load_module(name: str, path: Path):
 
 validator = _load_module("validate_home_assistant", VALIDATOR_PATH)
 esphome_validator = _load_module("validate_ha_esphome", ESPHOME_VALIDATOR_PATH)
-ha_git = _load_module("ha_git", HA_GIT_PATH) if HA_GIT_PATH.is_file() else None
+ha_git = _load_module("ha_git", HA_GIT_PATH)
+plex_media = _load_module("plex_media", PLEX_MEDIA_PATH) if HA_GIT_PATH.is_file() else None
 
 
 class TestStaticValidator(unittest.TestCase):
@@ -291,6 +293,135 @@ class TestHaGitSafety(unittest.TestCase):
         for invalid in ("", "../escape", "bad..branch", "has space", "trailing/", "foo.lock", "-flag", "a@{b}"):
             with self.subTest(invalid=invalid):
                 self.assertIsNotNone(ha_git.validate_branch_name(invalid))
+
+
+class TestPlexMediaUpNext(unittest.TestCase):
+    def test_shuffie_favies_exclusion(self) -> None:
+        excluded = {plex_media.normalize_show_title(s) for s in plex_media.DEFAULT_SHUFFIE_FAVIES_SHOWS}
+        should_exclude = [
+            "The Office (US)",
+            "The Office",
+            "Bob's Burgers",
+            "Brooklyn Nine-Nine",
+            "Ghosts (US)",
+            "Ghosts",
+            "It's Always Sunny in Philadelphia",
+            "What We Do in the Shadows",
+            "Reno 911!",
+        ]
+        for title in should_exclude:
+            with self.subTest(excluded=title):
+                self.assertTrue(plex_media.is_show_excluded(title, excluded))
+
+        should_keep = [
+            "Severance",
+            "Silo",
+            "Slow Horses",
+            "The Bear",
+            "Shogun",
+            "The White Lotus",
+        ]
+        for title in should_keep:
+            with self.subTest(kept=title):
+                self.assertFalse(plex_media.is_show_excluded(title, excluded))
+
+        # Rating key exclusion from live Plex playlist lookup
+        self.assertTrue(
+            plex_media.is_show_excluded("Custom Playlist Show", excluded, {"9999"}, "9999")
+        )
+
+    def test_build_up_next_excludes_shuffie_favies_and_resolves_next_episode(self) -> None:
+        excluded = {plex_media.normalize_show_title(s) for s in plex_media.DEFAULT_SHUFFIE_FAVIES_SHOWS}
+        history = [
+            # Excluded Shuffie Favies sitcom — must be ignored
+            {
+                "media_type": "episode",
+                "grandparent_title": "The Office (US)",
+                "grandparent_rating_key": "10",
+                "parent_rating_key": "11",
+                "parent_media_index": 3,
+                "media_index": 5,
+                "title": "Initiation",
+                "percent_complete": 45,
+                "duration": 1320,
+                "date": 1796600000,
+            },
+            # In-progress show
+            {
+                "media_type": "episode",
+                "grandparent_title": "Silo",
+                "grandparent_rating_key": "20",
+                "parent_rating_key": "21",
+                "parent_media_index": 2,
+                "media_index": 7,
+                "title": "The Dive",
+                "percent_complete": 54,
+                "duration": 3120,
+                "date": 1796590000,
+            },
+            # Completed episode -> should resolve S02E06 from season metadata
+            {
+                "media_type": "episode",
+                "grandparent_title": "Severance",
+                "grandparent_rating_key": "30",
+                "parent_rating_key": "31",
+                "parent_media_index": 2,
+                "media_index": 5,
+                "title": "Trojan's Horse",
+                "percent_complete": 100,
+                "duration": 2880,
+                "date": 1796580000,
+            },
+            # Completed season finale -> should roll over to S02E01
+            {
+                "media_type": "episode",
+                "grandparent_title": "Shogun",
+                "grandparent_rating_key": "40",
+                "parent_rating_key": "41",
+                "parent_media_index": 1,
+                "media_index": 10,
+                "title": "A Dream of a Dream",
+                "percent_complete": 98,
+                "duration": 3600,
+                "date": 1796570000,
+            },
+        ]
+        cache = {
+            "31": [
+                {"media_index": 5, "parent_media_index": 2, "title": "Trojan's Horse", "duration": 2880000},
+                {"media_index": 6, "parent_media_index": 2, "title": "Attila", "duration": 2940000},
+            ],
+            "41": [
+                {"media_index": 10, "parent_media_index": 1, "title": "A Dream of a Dream", "duration": 3600000},
+            ],
+            "40": [
+                {"media_index": 1, "rating_key": "41"},
+                {"media_index": 2, "rating_key": "42"},
+            ],
+            "42": [
+                {"media_index": 1, "parent_media_index": 2, "title": "Season 2 Premiere", "duration": 3300000},
+            ],
+        }
+        items = plex_media.build_up_next_for_user(
+            base_url="https://example.invalid",
+            tautulli_key="dummy",
+            history_rows=history,
+            profile_key="drew",
+            display_name="Drew",
+            excluded_titles=excluded,
+            excluded_rating_keys=set(),
+            children_cache=cache,
+        )
+        shows = [i["show_title"] for i in items]
+        self.assertEqual(shows, ["Silo", "Severance", "Shogun"])
+        self.assertEqual(items[0]["kind"], "in_progress")
+        self.assertEqual(items[0]["progress_percent"], 54)
+        self.assertEqual(items[1]["kind"], "next_up")
+        self.assertEqual(items[1]["episode_code"], "S02E06")
+        self.assertEqual(items[1]["episode_title"], "Attila")
+        self.assertEqual(items[2]["kind"], "next_up")
+        self.assertEqual(items[2]["episode_code"], "S02E01")
+        self.assertEqual(items[2]["episode_title"], "Season 2 Premiere")
 
 
 if __name__ == "__main__":

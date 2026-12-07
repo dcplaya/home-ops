@@ -303,6 +303,7 @@ class PlexMediaCard extends HTMLElement {
     this._config = {};
     this._hass = null;
     this._profile = "both"; // both | drew | cara
+    this._upNextFilter = "all"; // all | in_progress | next_up
     this._mediaFilter = "all"; // all | movie | episode
     this._search = "";
     this._lastSig = "";
@@ -428,6 +429,7 @@ class PlexMediaCard extends HTMLElement {
       hu: hub?.attributes?.updated,
       hc: hub?.attributes?.configured,
       hn: (hub?.attributes?.now_playing || []).length,
+      hu_next: (hub?.attributes?.up_next || []).length,
       hw: (hub?.attributes?.watched || []).length,
       mm: mm?.state,
       pr: preset?.state,
@@ -440,6 +442,7 @@ class PlexMediaCard extends HTMLElement {
       or: other?.attributes?.active_rooms,
       hp: haPlaying,
       prof: this._profile,
+      unf: this._upNextFilter,
       filt: this._mediaFilter,
       ref: this._refreshing,
     });
@@ -747,29 +750,101 @@ class PlexMediaCard extends HTMLElement {
         : "";
 
     return `
-      <div class="stats-grid">
-        <div class="stat-tile">
-          <div class="stat-label">Total Plays</div>
-          <div class="stat-val">${this._esc(current.total_plays)}</div>
-          <div class="stat-foot">${this._esc(current.plays_7d)} this week</div>
+      <div class="panel stats-panel">
+        <div class="panel-header">
+          <span class="panel-title">Watch Stats</span>
+          <span class="badge-tech">${this._profile === "both" ? "Drew & Cara" : this._profile === "drew" ? "Drew" : "Cara"}</span>
         </div>
-        <div class="stat-tile">
-          <div class="stat-label">Watch Time</div>
-          <div class="stat-val">${this._esc(current.total_hours)}<span class="unit">h</span></div>
-          <div class="stat-foot">${this._esc(current.hours_30d)}h last 30d</div>
+        <div class="stats-grid">
+          <div class="stat-tile">
+            <div class="stat-label">Total Plays</div>
+            <div class="stat-val">${this._esc(current.total_plays)}</div>
+            <div class="stat-foot">${this._esc(current.plays_7d)} this week</div>
+          </div>
+          <div class="stat-tile">
+            <div class="stat-label">Watch Time</div>
+            <div class="stat-val">${this._esc(current.total_hours)}<span class="unit">h</span></div>
+            <div class="stat-foot">${this._esc(current.hours_30d)}h last 30d</div>
+          </div>
+          <div class="stat-tile">
+            <div class="stat-label">Movies</div>
+            <div class="stat-val">${this._esc(moviesCount)}</div>
+            <div class="stat-foot">Recent watched</div>
+          </div>
+          <div class="stat-tile">
+            <div class="stat-label">TV Shows</div>
+            <div class="stat-val">${this._esc(showsCount)}</div>
+            <div class="stat-foot">${this._esc(epCount)} episodes</div>
+          </div>
         </div>
-        <div class="stat-tile">
-          <div class="stat-label">Movies</div>
-          <div class="stat-val">${this._esc(moviesCount)}</div>
-          <div class="stat-foot">Recent watched</div>
-        </div>
-        <div class="stat-tile">
-          <div class="stat-label">TV Shows</div>
-          <div class="stat-val">${this._esc(showsCount)}</div>
-          <div class="stat-foot">${this._esc(epCount)} episodes</div>
-        </div>
+        ${splitBar}
       </div>
-      ${splitBar}
+    `;
+  }
+
+  _renderUpNext(upNextList) {
+    const filtered = upNextList.filter((item) => {
+      if (this._profile !== "both" && item.profile !== this._profile) return false;
+      if (this._upNextFilter !== "all" && item.kind !== this._upNextFilter) return false;
+      return true;
+    });
+
+    if (!filtered.length) {
+      return `
+        <div class="empty-watched">
+          No shows ${this._upNextFilter === "in_progress" ? "in progress" : this._upNextFilter === "next_up" ? "up next" : "currently watching or up next"} for this profile.
+        </div>
+      `;
+    }
+
+    return `
+      <div class="upnext-grid">
+        ${filtered
+          .map((item) => {
+            const isInProg = item.kind === "in_progress";
+            const userCls = item.profile === "cara" ? "badge-cara" : "badge-drew";
+            const pct = Math.min(100, Math.max(0, Number(item.progress_percent || 0)));
+            const epLine = `${item.episode_code ? item.episode_code + " • " : ""}${item.episode_title || ""}`;
+            const posterItem = {
+              media_type: "episode",
+              title: item.episode_title || item.show_title,
+              show_title: item.show_title,
+            };
+            const footer = isInProg
+              ? `
+                <div class="upnext-progress">
+                  <div class="progress-track">
+                    <div class="progress-fill" style="width:${pct}%"></div>
+                  </div>
+                  <span class="upnext-meta-txt">${pct}%${item.remaining_min ? ` • ${item.remaining_min}m left` : ""}</span>
+                </div>
+              `
+              : `
+                <div class="upnext-next-meta">
+                  <span>${item.last_episode_code ? `Next after ${this._esc(item.last_episode_code)}` : "Ready to watch"}</span>
+                  ${item.duration_min ? `<span>• ${this._esc(item.duration_min)}m</span>` : ""}
+                </div>
+              `;
+
+            return `
+              <div class="upnext-card ${isInProg ? "is-progress" : "is-next"}">
+                ${this._renderPoster(posterItem, false)}
+                <div class="upnext-info">
+                  <div class="upnext-badges">
+                    <span class="pill-upnext ${isInProg ? "in-progress" : "next-up"}">
+                      <span class="dot"></span>${isInProg ? "In Progress" : "Up Next"}
+                    </span>
+                    <span class="badge-user ${userCls}">${this._esc(item.profile_name || item.profile)}</span>
+                  </div>
+                  <div class="upnext-show" title="${this._esc(item.show_title)}">${this._esc(item.show_title)}</div>
+                  <div class="upnext-ep" title="${this._esc(epLine)}">${this._esc(epLine)}</div>
+                  ${footer}
+                </div>
+              </div>
+            `;
+          })
+          .join("")}
+      </div>
     `;
   }
 
@@ -837,6 +912,14 @@ class PlexMediaCard extends HTMLElement {
     root.querySelectorAll("[data-profile]").forEach((btn) => {
       btn.addEventListener("click", () => {
         this._profile = btn.getAttribute("data-profile") || "both";
+        this._lastSig = this._computeSignature();
+        this._render();
+      });
+    });
+
+    root.querySelectorAll("[data-upnext-filter]").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        this._upNextFilter = btn.getAttribute("data-upnext-filter") || "all";
         this._lastSig = this._computeSignature();
         this._render();
       });
@@ -976,6 +1059,13 @@ class PlexMediaCard extends HTMLElement {
     const message = hub?.attributes?.message || "";
     const updated = hub?.attributes?.updated || "";
     const stats = hub?.attributes?.stats || {};
+    const upNext = Array.isArray(hub?.attributes?.up_next) ? hub.attributes.up_next : [];
+    const excludedPlaylists = Array.isArray(hub?.attributes?.excluded_playlists)
+      ? hub.attributes.excluded_playlists
+      : ["Shuffie Favies"];
+    const excludedLabel = excludedPlaylists.length
+      ? `Excludes ${excludedPlaylists.join(", ")}`
+      : "";
     const watched = Array.isArray(hub?.attributes?.watched) ? hub.attributes.watched : [];
     const nowPlaying = this._getNowPlaying();
 
@@ -1467,7 +1557,140 @@ class PlexMediaCard extends HTMLElement {
         }
         .room-pill.all-clear { color: #86efac; background: rgba(34, 197, 94, 0.1); }
 
-        /* Stats */
+        /* Currently Watching & Up Next */
+        .upnext-panel {
+          margin-bottom: 18px;
+        }
+        .upnext-controls {
+          display: flex;
+          align-items: center;
+          justify-content: space-between;
+          flex-wrap: wrap;
+          gap: 10px;
+          margin-bottom: 14px;
+        }
+        .upnext-left {
+          display: flex;
+          align-items: center;
+          gap: 10px;
+          flex-wrap: wrap;
+        }
+        .badge-excluded {
+          font-size: 11px;
+          font-weight: 600;
+          color: #94a3b8;
+          background: rgba(255, 255, 255, 0.05);
+          border: 1px dashed rgba(148, 163, 184, 0.3);
+          padding: 3px 9px;
+          border-radius: 999px;
+          white-space: nowrap;
+        }
+        .upnext-grid {
+          display: grid;
+          grid-template-columns: repeat(auto-fill, minmax(280px, 1fr));
+          gap: 10px;
+        }
+        .upnext-card {
+          display: flex;
+          gap: 12px;
+          padding: 11px 12px;
+          border-radius: 13px;
+          background: rgba(15, 23, 42, 0.72);
+          border: 1px solid rgba(255, 255, 255, 0.08);
+          transition: border-color 0.15s ease, transform 0.15s ease;
+        }
+        .upnext-card:hover { transform: translateY(-1px); }
+        .upnext-card.is-progress {
+          border-color: rgba(229, 160, 13, 0.32);
+          background: linear-gradient(135deg, rgba(229, 160, 13, 0.08), rgba(15, 23, 42, 0.78));
+        }
+        .upnext-card.is-next {
+          border-color: rgba(45, 212, 191, 0.28);
+          background: linear-gradient(135deg, rgba(20, 184, 166, 0.08), rgba(15, 23, 42, 0.78));
+        }
+        .upnext-info {
+          flex: 1;
+          min-width: 0;
+          display: flex;
+          flex-direction: column;
+          justify-content: center;
+        }
+        .upnext-badges {
+          display: flex;
+          align-items: center;
+          gap: 6px;
+          flex-wrap: wrap;
+          margin-bottom: 5px;
+        }
+        .pill-upnext {
+          display: inline-flex;
+          align-items: center;
+          gap: 5px;
+          font-size: 10.5px;
+          font-weight: 700;
+          padding: 2px 7px;
+          border-radius: 999px;
+        }
+        .pill-upnext .dot {
+          width: 5px;
+          height: 5px;
+          border-radius: 50%;
+        }
+        .pill-upnext.in-progress {
+          color: #fbbf24;
+          background: rgba(251, 191, 36, 0.15);
+          border: 1px solid rgba(251, 191, 36, 0.35);
+        }
+        .pill-upnext.in-progress .dot { background: #fbbf24; }
+        .pill-upnext.next-up {
+          color: #5eead4;
+          background: rgba(20, 184, 166, 0.15);
+          border: 1px solid rgba(45, 212, 191, 0.35);
+        }
+        .pill-upnext.next-up .dot { background: #2dd4bf; }
+        .upnext-show {
+          font-size: 14.5px;
+          font-weight: 700;
+          white-space: nowrap;
+          overflow: hidden;
+          text-overflow: ellipsis;
+        }
+        .upnext-ep {
+          font-size: 12px;
+          color: #cbd5e1;
+          margin-top: 2px;
+          white-space: nowrap;
+          overflow: hidden;
+          text-overflow: ellipsis;
+        }
+        .upnext-progress {
+          display: flex;
+          align-items: center;
+          gap: 8px;
+          margin-top: 7px;
+        }
+        .upnext-meta-txt {
+          font-size: 11px;
+          color: #fde68a;
+          font-weight: 600;
+          white-space: nowrap;
+        }
+        .upnext-next-meta {
+          display: flex;
+          gap: 6px;
+          flex-wrap: wrap;
+          font-size: 11px;
+          color: #94a3b8;
+          margin-top: 6px;
+        }
+
+        /* Stats (positioned below Watched History) */
+        .stats-panel {
+          margin-top: 18px;
+        }
+        .stats-panel .split-card {
+          margin-bottom: 0;
+        }
         .stats-grid {
           display: grid;
           grid-template-columns: repeat(4, 1fr);
@@ -1725,6 +1948,22 @@ class PlexMediaCard extends HTMLElement {
           .watched-grid {
             grid-template-columns: 1fr;
           }
+          .upnext-panel {
+            margin-bottom: 14px;
+          }
+          .upnext-controls {
+            flex-direction: column;
+            align-items: stretch;
+          }
+          .upnext-left {
+            justify-content: space-between;
+          }
+          .upnext-grid {
+            grid-template-columns: 1fr;
+          }
+          .stats-panel {
+            margin-top: 14px;
+          }
           .footer-meta {
             text-align: center;
           }
@@ -1773,7 +2012,20 @@ class PlexMediaCard extends HTMLElement {
           </div>
         </div>
 
-        ${this._renderStats(stats, watched)}
+        <div class="panel upnext-panel">
+          <div class="upnext-controls">
+            <div class="upnext-left">
+              <span class="panel-title">Currently Watching &amp; Up Next</span>
+              <div class="segmented" role="tablist" aria-label="Up Next Filter">
+                <button class="seg-btn ${this._upNextFilter === "all" ? "active" : ""}" data-upnext-filter="all">All</button>
+                <button class="seg-btn ${this._upNextFilter === "in_progress" ? "active" : ""}" data-upnext-filter="in_progress">In Progress</button>
+                <button class="seg-btn ${this._upNextFilter === "next_up" ? "active" : ""}" data-upnext-filter="next_up">Up Next</button>
+              </div>
+            </div>
+            ${excludedLabel ? `<span class="badge-excluded">🚫 ${this._esc(excludedLabel)}</span>` : ""}
+          </div>
+          ${this._renderUpNext(upNext)}
+        </div>
 
         <div class="panel">
           <div class="watched-controls">
@@ -1796,6 +2048,8 @@ class PlexMediaCard extends HTMLElement {
             ${this._renderWatched(watched)}
           </div>
         </div>
+
+        ${this._renderStats(stats, watched)}
 
         ${updated ? `<div class="footer-meta">Last synced: ${this._esc(updated)}</div>` : ""}
       </div>
@@ -1828,6 +2082,15 @@ if (!window.customCards.some((c) => c.type === "plex-media-card")) {
       "Warm Candlelight": [255, 190, 118],
       "Theater Dark": null,
     };
+
+    const SAMPLE_UP_NEXT = [
+      { id: "u1", kind: "in_progress", show_title: "Silo", episode_title: "The Dive", episode_code: "S02E07", season: 2, episode: 7, year: 2024, profile: "drew", profile_name: "Drew", progress_percent: 54, duration_min: 52, remaining_min: 24, last_watched_ts: 1796590000, last_watched_date: "2026-12-06", last_episode_code: "S02E07" },
+      { id: "u2", kind: "in_progress", show_title: "Slow Horses", episode_title: "Thinking of You", episode_code: "S04E03", season: 4, episode: 3, year: 2024, profile: "drew", profile_name: "Drew", progress_percent: 62, duration_min: 47, remaining_min: 18, last_watched_ts: 1796580000, last_watched_date: "2026-12-05", last_episode_code: "S04E03" },
+      { id: "u3", kind: "in_progress", show_title: "The Bear", episode_title: "Apologies", episode_code: "S03E09", season: 3, episode: 9, year: 2024, profile: "cara", profile_name: "Cara", progress_percent: 35, duration_min: 34, remaining_min: 22, last_watched_ts: 1796575000, last_watched_date: "2026-12-05", last_episode_code: "S03E09" },
+      { id: "u4", kind: "next_up", show_title: "Severance", episode_title: "Attila", episode_code: "S02E06", season: 2, episode: 6, year: 2025, profile: "cara", profile_name: "Cara", progress_percent: 0, duration_min: 49, remaining_min: 49, last_watched_ts: 1796570000, last_watched_date: "2026-12-05", last_episode_code: "S02E05" },
+      { id: "u5", kind: "next_up", show_title: "Shogun", episode_title: "Crimson Sky", episode_code: "S01E09", season: 1, episode: 9, year: 2024, profile: "drew", profile_name: "Drew", progress_percent: 0, duration_min: 59, remaining_min: 59, last_watched_ts: 1796520000, last_watched_date: "2026-12-04", last_episode_code: "S01E08" },
+      { id: "u6", kind: "next_up", show_title: "The White Lotus", episode_title: "Hide or Seek", episode_code: "S03E04", season: 3, episode: 4, year: 2025, profile: "cara", profile_name: "Cara", progress_percent: 0, duration_min: 61, remaining_min: 61, last_watched_ts: 1796480000, last_watched_date: "2026-12-03", last_episode_code: "S03E03" },
+    ];
 
     const SAMPLE_WATCHED = [
       { id: "1", media_type: "movie", title: "Dune: Part Two", show_title: "", episode_code: "", year: 2024, watched_by: "drew", watched_by_name: "Drew", watched_date: "2026-12-05", duration_min: 166, percent_complete: 100 },
@@ -1938,6 +2201,8 @@ if (!window.customCards.some((c) => c.type === "plex-media-card")) {
           configured: true,
           updated: "2026-12-06 20:10:00",
           now_playing: SESSIONS_MOVIE,
+          up_next: SAMPLE_UP_NEXT,
+          excluded_playlists: ["Shuffie Favies"],
           stats: SAMPLE_STATS,
           watched: SAMPLE_WATCHED,
           users: { drew: "Drew", cara: "Cara" },
