@@ -1,0 +1,19 @@
+---
+# yaml-language-server: $schema=https://kubernetes-schemas.pages.dev/gateway.envoyproxy.io/backendtrafficpolicy_v1alpha1.json
+apiVersion: gateway.envoyproxy.io/v1alpha1
+kind: BackendTrafficPolicy
+metadata:
+  name: theia
+spec:
+  mergeType: StrategicMerge
+  targetRefs:
+    - group: gateway.networking.k8s.io
+      kind: HTTPRoute
+      name: theia
+  tcpKeepalive: {}
+  timeout:
+    http:
+      connectionIdleTimeout: 0s
+      maxStreamDuration: 0s
+      requestTimeout: 0s
+      streamIdleTimeout: 0s

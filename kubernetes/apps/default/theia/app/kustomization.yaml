@@ -15,6 +15,7 @@ resources:
 - ./externalsecret.yaml
 - ./pvc.yaml
 - ./helmrelease.yaml
+- ./backendtrafficpolicy.yaml
 generatorOptions:
   disableNameSuffixHash: true
   annotations:
