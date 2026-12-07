@@ -316,6 +316,7 @@ class PlexMediaCard extends HTMLElement {
     this._playLaunching = false;
     this._renderedUpNext = [];
     this._renderedWatched = [];
+    this._optimisticPlayback = {}; // sessionKey -> { state, ts }
     this._onKeyDown = (e) => {
       if (e.key === "Escape" && this._playModalItem) {
         this._playModalItem = null;
@@ -458,29 +459,162 @@ class PlexMediaCard extends HTMLElement {
     return results;
   }
 
+  _resolveSessionControl(sess, haSessions, totalSessions) {
+    const sessTitle = String(sess.title || "").toLowerCase().trim();
+    const sessShow = String(sess.show_title || "").toLowerCase().trim();
+    const sessPlayer = String(sess.player || "").toLowerCase().trim();
+    const isShieldSess =
+      sessPlayer.includes("shield") || sessPlayer.includes("android") || sessPlayer.includes("living room");
+
+    // 1. Exact/title match among active HA media_player sessions
+    let matched = haSessions.find((hp) => {
+      const ht = String(hp.title || "").toLowerCase().trim();
+      const hs = String(hp.show_title || "").toLowerCase().trim();
+      return (sessTitle && ht && ht === sessTitle) || (sessShow && hs && hs === sessShow);
+    });
+
+    // 2. Bidirectional player name match among active HA sessions
+    if (!matched && sessPlayer) {
+      matched = haSessions.find((hp) => {
+        const hpName = `${hp.entity_id} ${hp.player || ""}`.toLowerCase();
+        return (
+          hpName.includes(sessPlayer) ||
+          (hp.player && sessPlayer.includes(String(hp.player).toLowerCase())) ||
+          (isShieldSess && (hpName.includes("shield") || hpName.includes("android")))
+        );
+      });
+    }
+
+    // 3. Single active stream + single active HA Plex player -> pair them
+    if (!matched && totalSessions === 1 && haSessions.length === 1) {
+      matched = haSessions[0];
+    }
+
+    if (matched) {
+      return {
+        entity_id: matched.entity_id,
+        control_kind: "media_player",
+        live_state: matched.state === "paused" ? "paused" : "playing",
+        entity_picture: matched.entity_picture || "",
+      };
+    }
+
+    if (!this._hass?.states) {
+      return { entity_id: sess.entity_id || "", control_kind: sess.entity_id ? "media_player" : "", live_state: "", entity_picture: "" };
+    }
+
+    // 4. Online native media_player.plex_* matching player name (even if state is idle/on)
+    const plexPlayers = Object.entries(this._hass.states).filter(
+      ([eid, st]) =>
+        eid.startsWith("media_player.plex_") &&
+        st.state !== "unavailable" &&
+        st.state !== "unknown"
+    );
+    const plexMatch = plexPlayers.find(([eid, st]) => {
+      const hay = `${eid} ${st.attributes?.friendly_name || ""}`.toLowerCase();
+      return (
+        (sessPlayer && hay.includes(sessPlayer)) ||
+        (isShieldSess && (hay.includes("shield") || hay.includes("android")))
+      );
+    });
+    if (plexMatch) {
+      const [eid, st] = plexMatch;
+      return {
+        entity_id: eid,
+        control_kind: "media_player",
+        live_state: st.state === "paused" || st.state === "playing" ? st.state : "",
+        entity_picture: st.attributes?.entity_picture || "",
+      };
+    }
+
+    // 5. Shield Android TV fallback: media_player.shield_2 / media_player.*shield* or remote.*shield*
+    if (isShieldSess) {
+      const shieldMp = Object.entries(this._hass.states).find(
+        ([eid, st]) =>
+          eid.startsWith("media_player.") &&
+          !eid.startsWith("media_player.plex_") &&
+          eid.toLowerCase().includes("shield") &&
+          st.state !== "unavailable" &&
+          st.state !== "unknown"
+      );
+      if (shieldMp) {
+        const [eid, st] = shieldMp;
+        return {
+          entity_id: eid,
+          control_kind: "media_player",
+          live_state: st.state === "paused" || st.state === "playing" ? st.state : "",
+          entity_picture: st.attributes?.entity_picture || "",
+        };
+      }
+      const shieldRemote = Object.entries(this._hass.states).find(
+        ([eid, st]) =>
+          eid.startsWith("remote.") &&
+          eid.toLowerCase().includes("shield") &&
+          st.state !== "unavailable" &&
+          st.state !== "unknown"
+      );
+      if (shieldRemote) {
+        return {
+          entity_id: shieldRemote[0],
+          control_kind: "remote",
+          live_state: "",
+          entity_picture: "",
+        };
+      }
+    }
+
+    // 6. If only one online media_player.plex_* exists on HA, use it as fallback
+    if (totalSessions === 1 && plexPlayers.length === 1) {
+      const [eid, st] = plexPlayers[0];
+      return {
+        entity_id: eid,
+        control_kind: "media_player",
+        live_state: st.state === "paused" || st.state === "playing" ? st.state : "",
+        entity_picture: st.attributes?.entity_picture || "",
+      };
+    }
+
+    return {
+      entity_id: sess.entity_id || "",
+      control_kind: sess.entity_id ? "media_player" : "",
+      live_state: "",
+      entity_picture: "",
+    };
+  }
+
   _getNowPlaying() {
     const hub = this._getState(this._config.hub_entity);
     const tautulliSessions = Array.isArray(hub?.attributes?.now_playing)
       ? hub.attributes.now_playing
       : [];
     const haSessions = this._getLiveHaPlexPlayers();
+    const nowMs = Date.now();
 
     if (tautulliSessions.length > 0) {
-      return tautulliSessions.map((sess) => {
-        const matched = haSessions.find(
-          (hp) =>
-            (hp.title && sess.title && hp.title.toLowerCase() === sess.title.toLowerCase()) ||
-            (hp.player && sess.player && hp.player.toLowerCase().includes(sess.player.toLowerCase()))
-        );
+      return tautulliSessions.map((sess, idx) => {
+        const ctrl = this._resolveSessionControl(sess, haSessions, tautulliSessions.length);
+        const sKey = String(sess.session_key || ctrl.entity_id || idx);
+        const opt = this._optimisticPlayback[sKey];
+        const useOpt = opt && nowMs - opt.ts < 12000;
+        const resolvedState = useOpt
+          ? opt.state
+          : ctrl.live_state || sess.state || "playing";
         return {
           ...sess,
-          entity_id: matched?.entity_id || sess.entity_id || "",
-          poster_url: sess.poster_url || matched?.entity_picture || sess.entity_picture || "",
-          entity_picture: matched?.entity_picture || sess.entity_picture || "",
+          session_key: sKey,
+          state: resolvedState,
+          entity_id: ctrl.entity_id || sess.entity_id || "",
+          control_kind: ctrl.control_kind || (sess.entity_id ? "media_player" : ""),
+          poster_url: sess.poster_url || ctrl.entity_picture || sess.entity_picture || "",
+          entity_picture: ctrl.entity_picture || sess.entity_picture || "",
         };
       });
     }
-    return haSessions;
+    return haSessions.map((hp) => ({
+      ...hp,
+      session_key: hp.entity_id,
+      control_kind: "media_player",
+    }));
   }
 
   _computeSignature() {
@@ -620,16 +754,42 @@ class PlexMediaCard extends HTMLElement {
         const qualityBits = [s.resolution, s.decision].filter(Boolean).join(" • ");
         const rem = this._formatTimeRemaining(s.elapsed_min, s.duration_min);
         const profileClass = s.profile === "cara" ? "badge-cara" : "badge-drew";
-        const controls = s.entity_id
-          ? `
-            <div class="transport">
-              <button class="btn-icon" data-action="play-pause" data-entity="${this._esc(s.entity_id)}" title="${isPaused ? "Resume" : "Pause"}">
-                ${isPaused ? "▶" : "❚❚"}
-              </button>
-              <button class="btn-icon" data-action="stop" data-entity="${this._esc(s.entity_id)}" title="Stop">■</button>
-            </div>
-          `
-          : "";
+        const canControl = Boolean(s.entity_id);
+        const disabledAttr = canControl ? "" : "disabled";
+        const ctrlTip = canControl
+          ? isPaused
+            ? "Play / Resume"
+            : "Pause"
+          : "No controllable Home Assistant player found for this device";
+        const controls = `
+          <div class="transport">
+            <button
+              type="button"
+              class="btn-icon btn-playpause ${isPaused ? "is-paused" : ""}"
+              data-action="play-pause"
+              data-entity="${this._esc(s.entity_id || "")}"
+              data-kind="${this._esc(s.control_kind || "media_player")}"
+              data-session="${this._esc(s.session_key || "")}"
+              data-state="${this._esc(s.state || "playing")}"
+              title="${this._esc(ctrlTip)}"
+              aria-label="${isPaused ? "Play" : "Pause"}"
+              ${disabledAttr}
+            >
+              ${isPaused ? "▶" : "❚❚"}
+            </button>
+            <button
+              type="button"
+              class="btn-icon btn-stop"
+              data-action="stop"
+              data-entity="${this._esc(s.entity_id || "")}"
+              data-kind="${this._esc(s.control_kind || "media_player")}"
+              data-session="${this._esc(s.session_key || "")}"
+              title="${canControl ? "Stop" : "No controllable Home Assistant player found for this device"}"
+              aria-label="Stop"
+              ${disabledAttr}
+            >■</button>
+          </div>
+        `;
 
         return `
           <div class="now-card">
@@ -1340,14 +1500,42 @@ class PlexMediaCard extends HTMLElement {
     root.querySelectorAll('[data-action="play-pause"]').forEach((btn) => {
       btn.addEventListener("click", () => {
         const eid = btn.getAttribute("data-entity");
-        if (eid) this._call("media_player", "media_play_pause", { entity_id: eid });
+        const kind = btn.getAttribute("data-kind") || "media_player";
+        const sKey = btn.getAttribute("data-session") || eid;
+        const curState = btn.getAttribute("data-state") || "playing";
+        if (!eid) return;
+        const nextState = curState === "paused" ? "playing" : "paused";
+        if (sKey) {
+          this._optimisticPlayback[sKey] = { state: nextState, ts: Date.now() };
+        }
+        if (kind === "remote") {
+          this._call("remote", "send_command", {
+            entity_id: eid,
+            command: "MEDIA_PLAY_PAUSE",
+          });
+        } else {
+          this._call("media_player", "media_play_pause", { entity_id: eid });
+        }
+        this._render();
       });
     });
 
     root.querySelectorAll('[data-action="stop"]').forEach((btn) => {
       btn.addEventListener("click", () => {
         const eid = btn.getAttribute("data-entity");
-        if (eid) this._call("media_player", "media_stop", { entity_id: eid });
+        const kind = btn.getAttribute("data-kind") || "media_player";
+        if (!eid) return;
+        if (kind === "remote") {
+          this._call("remote", "send_command", {
+            entity_id: eid,
+            command: "MEDIA_STOP",
+          });
+        } else {
+          this._call("media_player", "media_stop", { entity_id: eid });
+        }
+        window.setTimeout(() => {
+          this._call("script", "plex_media_refresh");
+        }, 1500);
       });
     });
   }
@@ -1696,18 +1884,33 @@ class PlexMediaCard extends HTMLElement {
           border-radius: 999px;
         }
         .progress-pct { font-size: 11px; color: #cbd5e1; font-weight: 600; }
-        .transport { display: flex; flex-direction: column; gap: 6px; }
+        .transport { display: flex; flex-direction: column; gap: 6px; flex-shrink: 0; }
         .btn-icon {
-          width: 34px;
-          height: 34px;
+          width: 38px;
+          height: 36px;
           border-radius: 10px;
-          border: 1px solid rgba(255, 255, 255, 0.12);
-          background: rgba(255, 255, 255, 0.06);
+          border: 1px solid rgba(255, 255, 255, 0.14);
+          background: rgba(255, 255, 255, 0.07);
           color: #f8fafc;
           cursor: pointer;
-          font-size: 13px;
+          font-size: 14px;
+          display: grid;
+          place-items: center;
+          transition: all 0.15s ease;
         }
-        .btn-icon:hover { background: rgba(229, 160, 13, 0.22); border-color: rgba(229, 160, 13, 0.5); }
+        .btn-icon:hover:not(:disabled) {
+          background: rgba(229, 160, 13, 0.24);
+          border-color: rgba(229, 160, 13, 0.55);
+        }
+        .btn-playpause.is-paused {
+          background: rgba(229, 160, 13, 0.22);
+          border-color: rgba(229, 160, 13, 0.6);
+          color: #fbbf24;
+        }
+        .btn-icon:disabled {
+          opacity: 0.35;
+          cursor: not-allowed;
+        }
         .now-idle {
           display: flex;
           align-items: center;
