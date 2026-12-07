@@ -242,6 +242,7 @@ class PlexMediaCard extends HTMLElement {
         return {
           ...sess,
           entity_id: matched?.entity_id || sess.entity_id || "",
+          poster_url: sess.poster_url || matched?.entity_picture || sess.entity_picture || "",
           entity_picture: matched?.entity_picture || sess.entity_picture || "",
         };
       });
@@ -261,13 +262,22 @@ class PlexMediaCard extends HTMLElement {
       .map((p) => `${p.entity_id}:${p.state}:${p.title}:${p.progress_percent}`)
       .join(",");
 
+    const hubNow = Array.isArray(hub?.attributes?.now_playing) ? hub.attributes.now_playing : [];
+    const hubUp = Array.isArray(hub?.attributes?.up_next) ? hub.attributes.up_next : [];
+    const hubWatched = Array.isArray(hub?.attributes?.watched) ? hub.attributes.watched : [];
+    const posterCount =
+      hubNow.filter((x) => x.poster_url).length +
+      hubUp.filter((x) => x.poster_url).length +
+      hubWatched.filter((x) => x.poster_url).length;
+
     return JSON.stringify({
       h: hub?.state,
       hu: hub?.attributes?.updated,
       hc: hub?.attributes?.configured,
-      hn: (hub?.attributes?.now_playing || []).length,
-      hu_next: (hub?.attributes?.up_next || []).length,
-      hw: (hub?.attributes?.watched || []).length,
+      hn: hubNow.length,
+      hu_next: hubUp.length,
+      hw: hubWatched.length,
+      pc: posterCount,
       mm: mm?.state,
       pr: preset?.state,
       br: bright?.state,
@@ -337,15 +347,17 @@ class PlexMediaCard extends HTMLElement {
     const [c1, c2, c3] = this._paletteForTitle(labelTitle);
     const initials = this._initialsForTitle(labelTitle);
     const cls = large ? "poster-lg" : "poster-sm";
-    if (item.entity_picture) {
-      return `<div class="${cls}" style="background-image:url('${this._esc(item.entity_picture)}');background-size:cover;background-position:center;"></div>`;
-    }
+    const imgUrl = item.poster_url || item.entity_picture || "";
     const kindTag = item.media_type === "episode" ? "TV" : "FILM";
+    const imgTag = imgUrl
+      ? `<img class="poster-img" src="${this._esc(imgUrl)}" alt="" loading="lazy" onerror="this.remove()" />`
+      : "";
     return `
       <div class="${cls} poster-art" style="background:linear-gradient(145deg, ${c1}, ${c2});">
         <span class="poster-accent" style="background:${c3};"></span>
         <span class="poster-initials">${this._esc(initials)}</span>
         <span class="poster-kind">${kindTag}</span>
+        ${imgTag}
       </div>
     `;
   }
@@ -649,6 +661,7 @@ class PlexMediaCard extends HTMLElement {
               media_type: "episode",
               title: item.episode_title || item.show_title,
               show_title: item.show_title,
+              poster_url: item.poster_url || "",
             };
             const footer = isInProg
               ? `
@@ -836,6 +849,7 @@ class PlexMediaCard extends HTMLElement {
       media_type: isEp ? "episode" : "movie",
       title: epTitle || primary,
       show_title: isEp ? primary : "",
+      poster_url: item.poster_url || item.entity_picture || "",
     };
 
     return `
@@ -1341,6 +1355,15 @@ class PlexMediaCard extends HTMLElement {
           letter-spacing: 0.1em;
           color: rgba(255, 255, 255, 0.65);
           margin-top: 2px;
+        }
+        .poster-img {
+          position: absolute;
+          inset: 0;
+          width: 100%;
+          height: 100%;
+          object-fit: cover;
+          display: block;
+          border-radius: inherit;
         }
         .now-body { flex: 1; min-width: 0; }
         .now-top {
