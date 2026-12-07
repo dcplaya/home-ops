@@ -25,6 +25,15 @@ owntracks:
 frontend:
   themes: !include_dir_merge_named themes
 
+lovelace:
+  dashboards:
+    plex-media:
+      mode: yaml
+      title: Media
+      icon: mdi:movie-open-play
+      show_in_sidebar: true
+      filename: lovelace/plex_media.yaml
+
 automation: !include automations.yaml
 notify: !include notify.yaml
 script: !include scripts.yaml
@@ -67,6 +76,7 @@ recorder:
       - binary_sensor.frontdoor_motion
       # Huge state_attributes JSON blobs & noisy media player
       - sensor.valetudo_vacuum01_events
+      - sensor.plex_media_hub
       - sensor.pixel_10_pro_xl_geocoded_location
       - media_player.shield_2
     entity_globs:

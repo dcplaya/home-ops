@@ -1,0 +1,553 @@
+# =============================================================================
+# Plex Media Hub & Living Room Cinema Lighting Package (Drew & Cara)
+# Install path: /config/packages/plex_media.yaml
+# Companion script: /config/scripts/plex_media.py
+# Companion Lovelace card: /config/www/plex-media-card.js
+# Dashboard YAML: /config/lovelace/plex_media.yaml
+# =============================================================================
+
+input_boolean:
+  living_room_media_mode:
+    name: "Living Room Media Mode"
+    icon: mdi:movie-open-play
+
+input_select:
+  living_room_media_preset:
+    name: "Living Room Media Lighting Preset"
+    icon: mdi:palette
+    options:
+      - "Cinema Amber"
+      - "Midnight Indigo"
+      - "Sunset Violet"
+      - "Warm Candlelight"
+      - "Theater Dark"
+    initial: "Cinema Amber"
+
+  plex_media_profile:
+    name: "Plex Media Active Profile"
+    icon: mdi:account-multiple
+    options:
+      - "Both"
+      - "Drew"
+      - "Cara"
+    initial: "Both"
+
+input_number:
+  living_room_media_brightness:
+    name: "Media Mode Ceiling Brightness"
+    icon: mdi:brightness-6
+    min: 5
+    max: 60
+    step: 1
+    unit_of_measurement: "%"
+    initial: 18
+
+shell_command:
+  plex_media_sync: "python3 /config/scripts/plex_media.py"
+
+template:
+  - trigger:
+      - trigger: event
+        event_type: plex_media_updated
+    sensor:
+      - name: "Plex Media Hub"
+        unique_id: plex_media_hub_sensor
+        icon: >-
+          {% set s = trigger.event.data.status | default('Idle') %}
+          {% if 'Playing' in s %}mdi:plex
+          {% elif s == 'Error' %}mdi:alert-circle-outline
+          {% else %}mdi:movie-open-outline{% endif %}
+        state: "{{ trigger.event.data.status | default('Idle') }}"
+        attributes:
+          ok: "{{ trigger.event.data.ok | default(false) }}"
+          configured: "{{ trigger.event.data.configured | default(false) }}"
+          message: "{{ trigger.event.data.message | default('') }}"
+          updated: "{{ trigger.event.data.updated | default('') }}"
+          server_id: "{{ trigger.event.data.server_id | default('') }}"
+          now_playing: "{{ trigger.event.data.now_playing | default([]) }}"
+          up_next: "{{ trigger.event.data.up_next | default([]) }}"
+          excluded_playlists: "{{ trigger.event.data.excluded_playlists | default(['Shuffie Favies']) }}"
+          stats: "{{ trigger.event.data.stats | default({}) }}"
+          watched: "{{ trigger.event.data.watched | default([]) }}"
+          users: "{{ trigger.event.data.users | default({'drew': 'Drew', 'cara': 'Cara'}) }}"
+
+  - sensor:
+      - name: "Other Indoor Lights On"
+        unique_id: other_indoor_lights_on_sensor
+        icon: mdi:lightbulb-group-outline
+        state: >-
+          {% set entities = [
+            'light.groupkitchenlights',
+            'light.kitchen_sink_light',
+            'light.groupdiningroomlights',
+            'light.grouphallwaylights',
+            'light.groupmasterbedroomlights',
+            'light.groupmasterbathroomlights',
+            'light.groupbathroomlights',
+            'light.groupnorthbedroomlights',
+            'light.groupsouthbedroomlights'
+          ] %}
+          {{ expand(entities) | selectattr('state', 'eq', 'on') | list | count }}
+        attributes:
+          active_rooms: >-
+            {% set rooms = [
+              ('Kitchen', 'light.groupkitchenlights'),
+              ('Kitchen Sink', 'light.kitchen_sink_light'),
+              ('Dining Room', 'light.groupdiningroomlights'),
+              ('Hallway', 'light.grouphallwaylights'),
+              ('Master Bedroom', 'light.groupmasterbedroomlights'),
+              ('Master Bathroom', 'light.groupmasterbathroomlights'),
+              ('Guest Bathroom', 'light.groupbathroomlights'),
+              ('North Bedroom', 'light.groupnorthbedroomlights'),
+              ('South Bedroom', 'light.groupsouthbedroomlights')
+            ] %}
+            {% set ns = namespace(on=[]) %}
+            {% for name, ent in rooms %}
+              {% if is_state(ent, 'on') %}
+                {% set ns.on = ns.on + [name] %}
+              {% endif %}
+            {% endfor %}
+            {{ ns.on }}
+
+script:
+  plex_media_refresh:
+    alias: "Plex Media - Refresh Activity & Stats"
+    icon: mdi:refresh
+    mode: single
+    sequence:
+      - action: shell_command.plex_media_sync
+        response_variable: plex_res
+      - variables:
+          parsed: >-
+            {% set raw = plex_res.stdout | default('') | trim %}
+            {% if raw.startswith('{') %}
+              {{ raw | from_json }}
+            {% else %}
+              {{ {
+                'ok': false,
+                'configured': true,
+                'status': 'Error',
+                'message': 'Unexpected sync output (rc=' ~ (plex_res.returncode | default(-1)) ~ ')',
+                'updated': now().strftime('%Y-%m-%d %H:%M:%S'),
+                'server_id': '',
+                'now_playing': [],
+                'up_next': [],
+                'excluded_playlists': ['Shuffie Favies'],
+                'stats': {},
+                'watched': [],
+                'users': {'drew': 'Drew', 'cara': 'Cara'}
+              } }}
+            {% endif %}
+      - event: plex_media_updated
+        event_data:
+          ok: "{{ parsed.ok }}"
+          configured: "{{ parsed.configured }}"
+          status: "{{ parsed.status }}"
+          message: "{{ parsed.message }}"
+          updated: "{{ parsed.updated }}"
+          server_id: "{{ parsed.server_id | default('') }}"
+          now_playing: "{{ parsed.now_playing }}"
+          up_next: "{{ parsed.up_next | default([]) }}"
+          excluded_playlists: "{{ parsed.excluded_playlists | default(['Shuffie Favies']) }}"
+          stats: "{{ parsed.stats }}"
+          watched: "{{ parsed.watched }}"
+          users: "{{ parsed.users }}"
+
+  living_room_media_mode:
+    alias: "Living Room - Media Mode"
+    description: "Turns off the living room fan light and sets ceiling can lights to a movie-watching color."
+    icon: mdi:movie-open-play
+    mode: restart
+    fields:
+      preset:
+        description: "Optional lighting preset name"
+        default: ""
+      brightness_pct:
+        description: "Optional brightness percentage (5-60)"
+        default: 0
+    sequence:
+      - if:
+          - condition: template
+            value_template: "{{ preset | default('') | length > 0 }}"
+        then:
+          - action: input_select.select_option
+            target:
+              entity_id: input_select.living_room_media_preset
+            data:
+              option: "{{ preset }}"
+      - if:
+          - condition: template
+            value_template: "{{ (brightness_pct | default(0) | int(0)) >= 5 }}"
+        then:
+          - action: input_number.set_value
+            target:
+              entity_id: input_number.living_room_media_brightness
+            data:
+              value: "{{ [60, [5, brightness_pct | int(18)] | max] | min }}"
+      - variables:
+          active_preset: "{{ states('input_select.living_room_media_preset') }}"
+          target_brightness: "{{ states('input_number.living_room_media_brightness') | int(18) }}"
+      # Always turn OFF the living room fan light in Media Mode
+      - action: light.turn_off
+        target:
+          entity_id: light.living_room_fan_light_light
+        data:
+          transition: 2
+      # Set ceiling can lights to the selected movie-watching color & dim brightness
+      - choose:
+          - conditions:
+              - condition: template
+                value_template: "{{ active_preset == 'Theater Dark' }}"
+            sequence:
+              - action: light.turn_off
+                target:
+                  entity_id: light.grouplivingroomcanlights
+                data:
+                  transition: 2
+          - conditions:
+              - condition: template
+                value_template: "{{ active_preset == 'Warm Candlelight' }}"
+            sequence:
+              - action: light.turn_on
+                target:
+                  entity_id: light.grouplivingroomcanlights
+                data:
+                  color_temp_kelvin: 2200
+                  brightness_pct: "{{ target_brightness }}"
+                  transition: 2
+          - conditions:
+              - condition: template
+                value_template: "{{ active_preset == 'Midnight Indigo' }}"
+            sequence:
+              - action: light.turn_on
+                target:
+                  entity_id: light.grouplivingroomcanlights
+                data:
+                  rgb_color: [42, 66, 198]
+                  brightness_pct: "{{ target_brightness }}"
+                  transition: 2
+          - conditions:
+              - condition: template
+                value_template: "{{ active_preset == 'Sunset Violet' }}"
+            sequence:
+              - action: light.turn_on
+                target:
+                  entity_id: light.grouplivingroomcanlights
+                data:
+                  rgb_color: [155, 58, 196]
+                  brightness_pct: "{{ target_brightness }}"
+                  transition: 2
+        default:
+          # Default: Cinema Amber — warm, low-glare theater glow
+          - action: light.turn_on
+            target:
+              entity_id: light.grouplivingroomcanlights
+            data:
+              rgb_color: [255, 138, 43]
+              brightness_pct: "{{ target_brightness }}"
+              transition: 2
+      - action: input_boolean.turn_on
+        target:
+          entity_id: input_boolean.living_room_media_mode
+
+  plex_play_on_shield:
+    alias: "Plex Media - Play in Shield Plex App (No Cast)"
+    description: >-
+      Wakes the NVIDIA Shield if needed, opens the native Plex Android TV app
+      (never Google Cast), and starts playback of the chosen movie or episode.
+    icon: mdi:play-box-outline
+    mode: single
+    fields:
+      rating_key:
+        description: "Plex metadata rating_key for the episode or movie"
+        default: ""
+      media_type:
+        description: "episode or movie"
+        default: "episode"
+      show_title:
+        description: "TV show name (for episodes)"
+        default: ""
+      title:
+        description: "Episode or movie title"
+        default: ""
+      season:
+        description: "Season number (for episodes)"
+        default: 0
+      episode:
+        description: "Episode number (for episodes)"
+        default: 0
+      library_name:
+        description: "Plex library name (e.g. 'TV - Shows' or 'Movies')"
+        default: ""
+      resume:
+        description: "Resume from saved playback position if available"
+        default: true
+      enable_media_mode:
+        description: "Also turn on Living Room Media Mode lighting"
+        default: false
+      shield_plex_entity:
+        description: "Optional explicit native media_player.plex_* entity for the Shield"
+        default: ""
+      shield_remote_entity:
+        description: "Optional explicit Android TV Remote entity (remote.*shield*)"
+        default: ""
+      shield_device_entity:
+        description: "Optional explicit Shield Android TV media_player entity (used only to wake/open Plex app, never to cast)"
+        default: ""
+    sequence:
+      - variables:
+          resolved_remote: >-
+            {% if shield_remote_entity | default('') | length > 0 %}
+              {{ shield_remote_entity }}
+            {% else %}
+              {% set remotes = states.remote
+                | selectattr('entity_id', 'search', 'shield')
+                | map(attribute='entity_id') | list %}
+              {{ remotes[0] if remotes else '' }}
+            {% endif %}
+          resolved_shield_dev: >-
+            {% if shield_device_entity | default('') | length > 0 %}
+              {{ shield_device_entity }}
+            {% elif states('media_player.shield_2') not in ['unknown', 'unavailable'] %}
+              media_player.shield_2
+            {% else %}
+              {% set devs = states.media_player
+                | selectattr('entity_id', 'search', 'shield')
+                | rejectattr('entity_id', 'search', '^media_player\\.plex_')
+                | map(attribute='entity_id') | list %}
+              {{ devs[0] if devs else '' }}
+            {% endif %}
+          initial_plex_client: >-
+            {% if shield_plex_entity | default('') | length > 0
+                  and states(shield_plex_entity) not in ['unknown', 'unavailable'] %}
+              {{ shield_plex_entity }}
+            {% else %}
+              {% set plex_all = states.media_player
+                | selectattr('entity_id', 'search', '^media_player\\.plex_')
+                | rejectattr('state', 'in', ['unknown', 'unavailable']) | list %}
+              {% set ns = namespace(match='') %}
+              {% for e in plex_all %}
+                {% set hay = (e.entity_id ~ ' ' ~ (e.attributes.friendly_name | default(''))) | lower %}
+                {% if not ns.match and ('shield' in hay or 'android' in hay) %}
+                  {% set ns.match = e.entity_id %}
+                {% endif %}
+              {% endfor %}
+              {{ ns.match }}
+            {% endif %}
+          plex_server_id: "{{ state_attr('sensor.plex_media_hub', 'server_id') | default('', true) }}"
+          target_library: >-
+            {% if library_name | default('') | length > 0 %}
+              {{ library_name }}
+            {% elif (media_type | default('episode') | lower) == 'movie' %}
+              Movies
+            {% else %}
+              TV - Shows
+            {% endif %}
+      # Optional: dim Living Room lights immediately if user checked Media Mode
+      - if:
+          - condition: template
+            value_template: "{{ enable_media_mode | default(false) | bool }}"
+        then:
+          - action: script.living_room_media_mode
+      # Step 1: If the native Shield Plex client isn't online yet, wake Shield and launch native Plex app (NO Cast)
+      - if:
+          - condition: template
+            value_template: "{{ initial_plex_client | trim | length == 0 }}"
+        then:
+          - choose:
+              - conditions:
+                  - condition: template
+                    value_template: "{{ resolved_remote | trim | length > 0 }}"
+                sequence:
+                  - action: remote.turn_on
+                    continue_on_error: true
+                    target:
+                      entity_id: "{{ resolved_remote | trim }}"
+                    data:
+                      activity: "com.plexapp.android"
+              - conditions:
+                  - condition: template
+                    value_template: "{{ resolved_shield_dev | trim | length > 0 }}"
+                sequence:
+                  - action: media_player.turn_on
+                    continue_on_error: true
+                    target:
+                      entity_id: "{{ resolved_shield_dev | trim }}"
+                  - delay:
+                      seconds: 2
+                  - action: media_player.select_source
+                    continue_on_error: true
+                    target:
+                      entity_id: "{{ resolved_shield_dev | trim }}"
+                    data:
+                      source: "Plex"
+          - delay:
+              seconds: 5
+          - action: plex.scan_for_clients
+            continue_on_error: true
+          - delay:
+              seconds: 2
+      # Step 2: Re-check for the native Shield Plex client (media_player.plex_*)
+      - variables:
+          active_plex_client: >-
+            {% if shield_plex_entity | default('') | length > 0
+                  and states(shield_plex_entity) not in ['unknown', 'unavailable'] %}
+              {{ shield_plex_entity }}
+            {% else %}
+              {% set plex_all = states.media_player
+                | selectattr('entity_id', 'search', '^media_player\\.plex_')
+                | rejectattr('state', 'in', ['unknown', 'unavailable']) | list %}
+              {% set ns = namespace(match='') %}
+              {% for e in plex_all %}
+                {% set hay = (e.entity_id ~ ' ' ~ (e.attributes.friendly_name | default(''))) | lower %}
+                {% if not ns.match and ('shield' in hay or 'android' in hay) %}
+                  {% set ns.match = e.entity_id %}
+                {% endif %}
+              {% endfor %}
+              {{ ns.match }}
+            {% endif %}
+          resume_flag: "{{ 1 if (resume | default(true) | bool) else 0 }}"
+      # Step 3: Start playback natively in the Shield Plex app (or deep-link into native Plex app)
+      - choose:
+          # Preferred: Play episode via native Plex client entity with resume support
+          - conditions:
+              - condition: template
+                value_template: >-
+                  {{ active_plex_client | trim | length > 0
+                     and (media_type | default('episode') | lower) == 'episode'
+                     and (show_title | default('') | length > 0)
+                     and (season | int(0) > 0)
+                     and (episode | int(0) > 0) }}
+            sequence:
+              - action: media_player.play_media
+                target:
+                  entity_id: "{{ active_plex_client | trim }}"
+                data:
+                  media_content_type: episode
+                  media_content_id: >-
+                    {{ {
+                      'library_name': target_library | trim,
+                      'show_name': show_title,
+                      'season_number': season | int,
+                      'episode_number': episode | int,
+                      'resume': resume_flag | int
+                    } | tojson }}
+          # Preferred: Play movie via native Plex client entity with resume support
+          - conditions:
+              - condition: template
+                value_template: >-
+                  {{ active_plex_client | trim | length > 0
+                     and (media_type | default('') | lower) == 'movie'
+                     and (title | default('') | length > 0) }}
+            sequence:
+              - action: media_player.play_media
+                target:
+                  entity_id: "{{ active_plex_client | trim }}"
+                data:
+                  media_content_type: movie
+                  media_content_id: >-
+                    {{ {
+                      'library_name': target_library | trim,
+                      'title': title,
+                      'resume': resume_flag | int
+                    } | tojson }}
+          # Direct rating_key on native Plex client entity
+          - conditions:
+              - condition: template
+                value_template: >-
+                  {{ active_plex_client | trim | length > 0
+                     and (rating_key | default('') | string | length > 0) }}
+            sequence:
+              - action: media_player.play_media
+                target:
+                  entity_id: "{{ active_plex_client | trim }}"
+                data:
+                  media_content_type: plex
+                  media_content_id: "{{ rating_key | string }}"
+          # Native Android TV Plex app deep-link fallback (still NO Cast)
+          - conditions:
+              - condition: template
+                value_template: >-
+                  {{ resolved_remote | trim | length > 0
+                     and (plex_server_id | trim | length > 0)
+                     and (rating_key | default('') | string | length > 0) }}
+            sequence:
+              - action: remote.turn_on
+                target:
+                  entity_id: "{{ resolved_remote | trim }}"
+                data:
+                  activity: >-
+                    plex://server://{{ plex_server_id | trim }}/com.plexapp.plugins.library/library/metadata/{{ rating_key | string }}
+
+  living_room_normal_mode:
+    alias: "Living Room - Normal Lighting"
+    description: "Exits Media Mode and restores normal warm-white living room ceiling lighting."
+    icon: mdi:ceiling-light
+    mode: single
+    sequence:
+      - action: input_boolean.turn_off
+        target:
+          entity_id: input_boolean.living_room_media_mode
+      - action: light.turn_on
+        target:
+          entity_id: light.grouplivingroomcanlights
+        data:
+          color_temp_kelvin: 3000
+          brightness_pct: 70
+          transition: 2
+
+  turn_off_other_indoor_lights:
+    alias: "House - Turn Off All Other Indoor Lights"
+    description: "Turns off every indoor light outside the living room (preserves living room and exterior lights)."
+    icon: mdi:lightbulb-group-off
+    mode: single
+    sequence:
+      - action: light.turn_off
+        target:
+          entity_id:
+            - light.groupkitchenlights
+            - light.kitchen_sink_light
+            - light.groupdiningroomlights
+            - light.grouphallwaylights
+            - light.groupmasterbedroomlights
+            - light.groupmasterbathroomlights
+            - light.groupbathroomlights
+            - light.groupnorthbedroomlights
+            - light.groupsouthbedroomlights
+        data:
+          transition: 2
+
+automation:
+  - id: plex_media_periodic_refresh
+    alias: "Plex Media - Periodic Sync"
+    description: "Refreshes Plex / Tautulli now playing, watched history, and stats on startup and every 5 minutes."
+    triggers:
+      - trigger: homeassistant
+        event: start
+      - trigger: time_pattern
+        minutes: "/5"
+    actions:
+      - if:
+          - condition: template
+            value_template: "{{ trigger.platform == 'homeassistant' }}"
+        then:
+          - delay:
+              seconds: 20
+      - action: script.plex_media_refresh
+    mode: single
+
+  - id: living_room_media_mode_preset_sync
+    alias: "Living Room - Apply Media Mode Preset Changes"
+    description: "Immediately updates living room ceiling lights when Media Mode preset or brightness changes while active."
+    triggers:
+      - trigger: state
+        entity_id:
+          - input_select.living_room_media_preset
+          - input_number.living_room_media_brightness
+    conditions:
+      - condition: state
+        entity_id: input_boolean.living_room_media_mode
+        state: "on"
+    actions:
+      - action: script.living_room_media_mode
+    mode: restart

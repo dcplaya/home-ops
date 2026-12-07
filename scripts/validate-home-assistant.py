@@ -46,6 +46,7 @@ ALLOWED_DIRS: dict[str, set[str]] = {
     "scripts": {".py", ".sh"},
     "esphome": {".yaml", ".yml"},
     "dashboards": {".json"},
+    "lovelace": {".yaml", ".yml"},
     "www": {".js", ".mjs", ".css"},
 }
 
