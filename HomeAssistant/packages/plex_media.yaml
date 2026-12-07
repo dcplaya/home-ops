@@ -383,10 +383,22 @@ script:
                       source: "Plex"
           - delay:
               seconds: 5
-          - action: plex.scan_for_clients
-            continue_on_error: true
-          - delay:
-              seconds: 2
+          - variables:
+              scan_clients_button: >-
+                {% set btns = states.button
+                  | selectattr('entity_id', 'search', 'scan_clients')
+                  | map(attribute='entity_id') | list %}
+                {{ btns[0] if btns else '' }}
+          - if:
+              - condition: template
+                value_template: "{{ scan_clients_button | trim | length > 0 }}"
+            then:
+              - action: button.press
+                continue_on_error: true
+                target:
+                  entity_id: "{{ scan_clients_button | trim }}"
+              - delay:
+                  seconds: 2
       # Step 2: Re-check for the native Shield Plex client (media_player.plex_*)
       - variables:
           active_plex_client: >-
