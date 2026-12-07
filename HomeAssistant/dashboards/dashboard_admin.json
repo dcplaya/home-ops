@@ -370,10 +370,6 @@
                 {
                   "entity": "input_text.ha_git_commit_message",
                   "name": "Commit Message"
-                },
-                {
-                  "entity": "input_boolean.ha_git_allow_main_push",
-                  "name": "Allow Direct Push to main"
                 }
               ],
               "grid_options": {
@@ -383,30 +379,20 @@
               "type": "entities"
             },
             {
-              "color": "green",
-              "entity": "script.ha_git_commit_and_push",
+              "activity_entity": "sensor.ha_git_activity",
+              "entity": "sensor.ha_git_status",
               "grid_options": {
-                "columns": 8,
-                "rows": 1
+                "columns": 12
               },
-              "hide_state": true,
-              "icon": "mdi:cloud-upload",
-              "icon_tap_action": {
-                "action": "perform-action",
-                "perform_action": "script.ha_git_commit_and_push"
-              },
-              "name": "Commit & Push",
-              "tap_action": {
-                "action": "perform-action",
-                "perform_action": "script.ha_git_commit_and_push"
-              },
-              "type": "tile"
+              "max_height": 260,
+              "title": "Changed Files",
+              "type": "custom:ha-git-files-card"
             },
             {
               "color": "red",
               "entity": "script.ha_git_discard",
               "grid_options": {
-                "columns": 4,
+                "columns": 12,
                 "rows": 1
               },
               "hide_state": true,
@@ -418,7 +404,7 @@
                 },
                 "perform_action": "script.ha_git_discard"
               },
-              "name": "Discard",
+              "name": "Discard All Local Changes",
               "tap_action": {
                 "action": "perform-action",
                 "confirmation": {
@@ -427,90 +413,6 @@
                 "perform_action": "script.ha_git_discard"
               },
               "type": "tile"
-            },
-            {
-              "entities": [
-                {
-                  "entity": "input_select.ha_git_file_picker",
-                  "name": "Pick File or Folder"
-                }
-              ],
-              "grid_options": {
-                "columns": 12
-              },
-              "show_header_toggle": false,
-              "type": "entities"
-            },
-            {
-              "color": "blue",
-              "entity": "script.ha_git_toggle_file",
-              "grid_options": {
-                "columns": 4,
-                "rows": 1
-              },
-              "hide_state": true,
-              "icon": "mdi:file-check-outline",
-              "icon_tap_action": {
-                "action": "perform-action",
-                "perform_action": "script.ha_git_toggle_file"
-              },
-              "name": "Stage / Unstage",
-              "tap_action": {
-                "action": "perform-action",
-                "perform_action": "script.ha_git_toggle_file"
-              },
-              "type": "tile"
-            },
-            {
-              "color": "green",
-              "entity": "script.ha_git_stage_all",
-              "grid_options": {
-                "columns": 4,
-                "rows": 1
-              },
-              "hide_state": true,
-              "icon": "mdi:checkbox-multiple-marked-outline",
-              "icon_tap_action": {
-                "action": "perform-action",
-                "perform_action": "script.ha_git_stage_all"
-              },
-              "name": "Select All",
-              "tap_action": {
-                "action": "perform-action",
-                "perform_action": "script.ha_git_stage_all"
-              },
-              "type": "tile"
-            },
-            {
-              "color": "amber",
-              "entity": "script.ha_git_unstage_all",
-              "grid_options": {
-                "columns": 4,
-                "rows": 1
-              },
-              "hide_state": true,
-              "icon": "mdi:checkbox-multiple-blank-outline",
-              "icon_tap_action": {
-                "action": "perform-action",
-                "perform_action": "script.ha_git_unstage_all"
-              },
-              "name": "Clear",
-              "tap_action": {
-                "action": "perform-action",
-                "perform_action": "script.ha_git_unstage_all"
-              },
-              "type": "tile"
-            },
-            {
-              "card_mod": {
-                "style": "ha-markdown {\n  max-height: 210px;\n  overflow-y: auto;\n  font-size: 0.85em;\n}\n"
-              },
-              "content": "{%- set total = state_attr('sensor.ha_git_status', 'changed_count') | default(0) | int %}\n{%- set staged = state_attr('sensor.ha_git_status', 'staged_files') | default([], true) %}\n{%- set unstaged = state_attr('sensor.ha_git_status', 'unstaged_files') | default([], true) %}\n{%- set staged_cnt = state_attr('sensor.ha_git_status', 'staged_count') | default(0) | int %}\n{%- set unstaged_cnt = state_attr('sensor.ha_git_status', 'unstaged_count') | default(0) | int %}\n{%- if total == 0 %}\n**Clean** \u2014 no uncommitted changes.\n{%- else %}\n**Selected to Commit ({{ staged_cnt }}):**\n{%- if staged_cnt == 0 %}\n_None yet \u2014 tap **Select All** or stage files above._\n{%- else %}\n{% for f in staged %}\n- `\u2713` {{ f }}\n{%- endfor %}\n{%- endif %}\n\n**Unstaged ({{ unstaged_cnt }}):**\n{%- if unstaged_cnt == 0 %}\n_All changed files selected!_\n{%- else %}\n{% for f in unstaged %}\n- `\u2610` {{ f }}\n{%- endfor %}\n{%- endif %}\n{%- endif %}\n",
-              "grid_options": {
-                "columns": 12
-              },
-              "title": "Changed Files",
-              "type": "markdown"
             }
           ],
           "type": "grid"

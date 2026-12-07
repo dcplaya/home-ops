@@ -43,11 +43,6 @@ input_text:
     initial: ""
 
 input_boolean:
-  ha_git_allow_main_push:
-    name: "Allow Direct Push to main"
-    icon: mdi:shield-lock-open-outline
-    initial: false
-
   ha_git_auto_fetch:
     name: "Auto-Fetch Remote Every 6h"
     icon: mdi:cloud-sync-outline
@@ -59,7 +54,6 @@ shell_command:
     --action={{ action | default('status') | urlencode }}
     --branch={{ branch | default('') | urlencode }}
     --message={{ message | default('') | urlencode }}
-    --allow-main={{ allow_main | default('false') | urlencode }}
     --file-path={{ file_path | default('') | urlencode }}
     --author-name={{ author_name | default('') | urlencode }}
     --author-email={{ author_email | default('') | urlencode }}
@@ -166,9 +160,6 @@ script:
       git_message:
         description: "Commit message"
         default: ""
-      git_allow_main:
-        description: "Allow direct push to main/master"
-        default: false
       git_file_path:
         description: "File or folder option from ha_git_file_picker"
         default: ""
@@ -185,7 +176,6 @@ script:
           action: "{{ git_action }}"
           branch: "{{ git_branch | default('') }}"
           message: "{{ git_message | default('') }}"
-          allow_main: "{{ 'true' if git_allow_main else 'false' }}"
           file_path: "{{ git_file_path | default('') }}"
           author_name: "{{ states('input_text.ha_git_user_name') | default('') }}"
           author_email: "{{ states('input_text.ha_git_user_email') | default('') }}"
@@ -381,12 +371,16 @@ script:
     alias: "Git Sync - Commit & Push"
     icon: mdi:cloud-upload
     mode: single
+    fields:
+      git_file_path:
+        description: "Optional '__ALL__' or JSON list of selected relative file paths"
+        default: ""
     sequence:
       - action: script.ha_git_run
         data:
           git_action: commit_push
           git_message: "{{ states('input_text.ha_git_commit_message') }}"
-          git_allow_main: "{{ is_state('input_boolean.ha_git_allow_main_push', 'on') }}"
+          git_file_path: "{{ git_file_path | default('') }}"
       - if:
           - condition: template
             value_template: "{{ state_attr('sensor.ha_git_status', 'ok') == true }}"
@@ -396,9 +390,6 @@ script:
               entity_id: input_text.ha_git_commit_message
             data:
               value: ""
-          - action: input_boolean.turn_off
-            target:
-              entity_id: input_boolean.ha_git_allow_main_push
 
   ha_git_stash:
     alias: "Git Sync - Stash Local Changes"

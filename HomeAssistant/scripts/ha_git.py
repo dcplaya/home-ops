@@ -55,6 +55,7 @@ ALLOWED_ROOT_FILES: Set[str] = {
     "automations.yaml",
     "scripts.yaml",
     "scenes.yaml",
+    "www/ha-git-files-card.js",
 }
 
 ALLOWED_DIRS: Dict[str, Set[str]] = {
@@ -806,17 +807,77 @@ def handle_toggle_stage(selection: str) -> Dict:
     return get_status_snapshot("toggle_stage", True, f"{verb} {label}.")
 
 
-def handle_commit_push(message: str, allow_main: bool) -> Dict:
+def stage_selected_paths(file_path_arg: str) -> Tuple[bool, str]:
+    """
+    Stages '__ALL__' or a JSON array of relative paths (strictly inside SUBDIR).
+    Returns (ok, error_message).
+    """
+    sync_config_to_repo(include_dashboards=True)
+    if file_path_arg == "__ALL__":
+        res = run_git(["add", "-A", "--", SUBDIR])
+        if res.returncode != 0:
+            return False, f"git add failed:\n{(res.stderr or res.stdout).strip()}"
+        return True, ""
+
+    try:
+        items = json.loads(file_path_arg)
+        if not isinstance(items, list) or not all(isinstance(x, str) for x in items):
+            return False, "Invalid file selection payload."
+    except json.JSONDecodeError:
+        items = [file_path_arg]
+
+    targets: List[str] = []
+    for raw in items:
+        cleaned = raw.strip().lstrip("/")
+        if cleaned.startswith(f"{SUBDIR}/"):
+            cleaned = cleaned[len(SUBDIR) + 1 :]
+        if not cleaned:
+            continue
+        rel = Path(cleaned)
+        if ".." in rel.parts or rel.is_absolute():
+            return False, f"Invalid path in selection: '{cleaned}'."
+        if is_path_denied(rel):
+            return False, f"Blocked denied path in selection: '{cleaned}'."
+        targets.append(f"{SUBDIR}/{rel.as_posix()}")
+
+    run_git(["reset", "HEAD", "--", SUBDIR])
+    if not targets:
+        return True, ""
+
+    # Stage in chunks to stay well below OS arg limits
+    chunk_size = 50
+    for i in range(0, len(targets), chunk_size):
+        res = run_git(["add", "-A", "--"] + targets[i : i + chunk_size])
+        if res.returncode != 0:
+            return False, f"git add failed:\n{(res.stderr or res.stdout).strip()}"
+    return True, ""
+
+
+def handle_stage_batch(file_path_arg: str) -> Dict:
+    ok, err = stage_selected_paths(file_path_arg)
+    if not ok:
+        return get_status_snapshot("stage_batch", False, err)
+    _, staged, _, _ = parse_porcelain_changes()
+    return get_status_snapshot("stage_batch", True, f"Staged {len(staged)} selected file(s).")
+
+
+def handle_commit_push(message: str, file_path_arg: str = "") -> Dict:
     cur_branch = run_git(["rev-parse", "--abbrev-ref", "HEAD"]).stdout.strip()
-    if cur_branch in PROTECTED_BRANCHES and not allow_main:
+    if cur_branch in PROTECTED_BRANCHES:
         return get_status_snapshot(
             "commit_push",
             False,
-            f"Blocked: Direct push to '{cur_branch}' is locked. "
-            f"Create/switch to a feature branch OR toggle 'Allow Direct Push to main' ON.",
+            f"Blocked: Direct pushes to '{cur_branch}' are permanently disabled. "
+            f"Create or switch to a feature branch first, then open a PR on GitHub.",
         )
 
     sync_config_to_repo(include_dashboards=True)
+
+    # If the UI checkbox card passed an explicit selection, apply it atomically now
+    if file_path_arg:
+        ok, err = stage_selected_paths(file_path_arg)
+        if not ok:
+            return get_status_snapshot("commit_push", False, err)
 
     # Check explicitly staged (selected) files
     staged_res = run_git(["diff", "--cached", "--name-only", "--", SUBDIR])
@@ -862,8 +923,8 @@ def handle_commit_push(message: str, allow_main: bool) -> Dict:
                 return get_status_snapshot(
                     "commit_push",
                     False,
-                    f"No files selected to commit ({len(unstaged)} unstaged file(s) available). "
-                    f"Tap 'Select All' or pick individual files and tap 'Stage / Unstage' first.",
+                    f"No files selected to commit ({len(unstaged)} changed file(s) available). "
+                    f"Check the files you want (or click Select All) first.",
                 )
             return get_status_snapshot(
                 "commit_push", True, "Working tree clean and branch is already up to date with origin."
@@ -980,6 +1041,7 @@ def main() -> int:
             "stage_all",
             "unstage_all",
             "toggle_stage",
+            "stage_batch",
             "stash",
             "stash_pop",
             "discard",
@@ -988,7 +1050,6 @@ def main() -> int:
     )
     parser.add_argument("--branch", default="")
     parser.add_argument("--message", default="")
-    parser.add_argument("--allow-main", default="false")
     parser.add_argument("--file-path", default="")
     parser.add_argument("--author-name", default="")
     parser.add_argument("--author-email", default="")
@@ -997,7 +1058,6 @@ def main() -> int:
     global GIT_AUTHOR_NAME, GIT_AUTHOR_EMAIL
     branch = urllib.parse.unquote_plus(args.branch).strip()
     message = urllib.parse.unquote_plus(args.message).strip()
-    allow_main = args.allow_main.strip().lower() in ("true", "1", "yes", "on")
     file_path = urllib.parse.unquote_plus(args.file_path).strip()
     author_name = urllib.parse.unquote_plus(args.author_name).strip()
     author_email = urllib.parse.unquote_plus(args.author_email).strip()
@@ -1030,13 +1090,15 @@ def main() -> int:
         elif args.action == "create_branch":
             result = handle_create_branch(branch)
         elif args.action == "commit_push":
-            result = handle_commit_push(message, allow_main)
+            result = handle_commit_push(message, file_path)
         elif args.action == "stage_all":
             result = handle_stage_all()
         elif args.action == "unstage_all":
             result = handle_unstage_all()
         elif args.action == "toggle_stage":
             result = handle_toggle_stage(file_path)
+        elif args.action == "stage_batch":
+            result = handle_stage_batch(file_path)
         elif args.action == "stash":
             result = handle_stash()
         elif args.action == "stash_pop":
