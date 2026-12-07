@@ -1,0 +1,1732 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Plex Media Hub — Interactive UI Mockup (Drew &amp; Cara)</title>
+  <style>
+    body {
+      margin: 0;
+      min-height: 100vh;
+      background: #070a0f;
+      color: #e2e8f0;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Inter, sans-serif;
+      padding: 20px;
+    }
+    .demo-bar {
+      max-width: 1180px;
+      margin: 0 auto 16px auto;
+      background: rgba(255, 255, 255, 0.04);
+      border: 1px solid rgba(229, 160, 13, 0.3);
+      border-radius: 14px;
+      padding: 10px 16px;
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      font-size: 13px;
+    }
+    .demo-bar strong { color: #fbbf24; }
+    .demo-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+    .demo-btn {
+      border: 1px solid rgba(255, 255, 255, 0.14);
+      background: rgba(255, 255, 255, 0.06);
+      color: #f1f5f9;
+      padding: 6px 11px;
+      border-radius: 9px;
+      cursor: pointer;
+      font-size: 12px;
+      font-weight: 600;
+    }
+    .demo-btn:hover { background: rgba(229, 160, 13, 0.22); border-color: #e5a00d; }
+    .stage {
+      max-width: 1180px;
+      margin: 0 auto;
+    }
+    .toast {
+      position: fixed;
+      bottom: 20px;
+      right: 20px;
+      background: #1e293b;
+      border: 1px solid rgba(229, 160, 13, 0.45);
+      color: #f8fafc;
+      padding: 10px 14px;
+      border-radius: 12px;
+      font-size: 12.5px;
+      box-shadow: 0 12px 30px rgba(0, 0, 0, 0.5);
+      opacity: 0;
+      transform: translateY(10px);
+      transition: all 0.2s ease;
+      pointer-events: none;
+      z-index: 999;
+    }
+    .toast.show { opacity: 1; transform: translateY(0); }
+  </style>
+</head>
+<body>
+  <div class="demo-bar">
+    <div>
+      <strong>Interactive Mockup</strong> — Live preview of <code>plex-media-card.js</code> (every button, preset, slider, filter &amp; profile works!)
+    </div>
+    <div class="demo-actions">
+      <button class="demo-btn" id="sim-movie">Sim: Movie Playing</button>
+      <button class="demo-btn" id="sim-dual">Sim: Drew &amp; Cara Both Streaming</button>
+      <button class="demo-btn" id="sim-idle">Sim: Nothing Playing</button>
+      <button class="demo-btn" id="sim-rooms">Sim: Reset House Lights On</button>
+    </div>
+  </div>
+
+  <div class="stage">
+    <plex-media-card id="card"></plex-media-card>
+  </div>
+
+  <div class="toast" id="toast"></div>
+
+  <script>
+/**
+ * plex-media-card.js
+ * Custom Home Assistant Lovelace card for Drew & Cara's Plex Media Hub:
+ *  - Profile switcher (Both / Drew / Cara)
+ *  - Live "Now Playing" hero (Tautulli + Home Assistant media_player.plex_* fallback & controls)
+ *  - Living Room Media Mode lighting deck (turns off fan light + sets ceiling can lights to
+ *    curated movie-watching color presets & brightness + Restore Normal)
+ *  - One-tap "Turn Off All Other Indoor Lights" button with live active-room counter
+ *  - Basic Plex watch stats (movies, shows/episodes, total hours, 30-day plays + Drew vs Cara split)
+ *  - Searchable, filterable Movies & Shows Watch History (All / Movies / TV Shows)
+ *
+ * Install:
+ *   1. File syncs to /config/www/plex-media-card.js
+ *   2. Settings -> Dashboards -> ⋮ -> Resources -> Add Resource:
+ *        URL: /local/plex-media-card.js?v=1
+ *        Type: JavaScript Module
+ */
+
+const MEDIA_PRESETS = [
+  {
+    name: "Cinema Amber",
+    short: "Amber",
+    swatch: "#ff8a2b",
+    glow: "rgba(255, 138, 43, 0.35)",
+    desc: "Warm low-glare glow",
+  },
+  {
+    name: "Midnight Indigo",
+    short: "Indigo",
+    swatch: "#3b5bdb",
+    glow: "rgba(59, 91, 219, 0.35)",
+    desc: "Deep cinema bias",
+  },
+  {
+    name: "Sunset Violet",
+    short: "Violet",
+    swatch: "#a844d4",
+    glow: "rgba(168, 68, 212, 0.35)",
+    desc: "Cozy theater tint",
+  },
+  {
+    name: "Warm Candlelight",
+    short: "Candle",
+    swatch: "#ffbe76",
+    glow: "rgba(255, 190, 118, 0.35)",
+    desc: "2200K warm dim",
+  },
+  {
+    name: "Theater Dark",
+    short: "Dark",
+    swatch: "#1f2430",
+    glow: "rgba(148, 163, 184, 0.25)",
+    desc: "All lights off",
+  },
+];
+
+const POSTER_PALETTES = [
+  ["#2a1b3d", "#6c3483", "#e5a00d"],
+  ["#0f2027", "#203a43", "#2c5364"],
+  ["#1f1c2c", "#523a78", "#928dab"],
+  ["#2c1618", "#7b2d26", "#e07a5f"],
+  ["#102542", "#1d4e89", "#00b2ca"],
+  ["#1b2a1e", "#2d6a4f", "#74c69d"],
+];
+
+class PlexMediaCard extends HTMLElement {
+  constructor() {
+    super();
+    this.attachShadow({ mode: "open" });
+    this._config = {};
+    this._hass = null;
+    this._profile = "both"; // both | drew | cara
+    this._mediaFilter = "all"; // all | movie | episode
+    this._search = "";
+    this._lastSig = "";
+    this._refreshing = false;
+    this._pendingBrightness = null;
+  }
+
+  setConfig(config) {
+    this._config = {
+      title: "Plex Media Hub",
+      hub_entity: "sensor.plex_media_hub",
+      media_mode_entity: "input_boolean.living_room_media_mode",
+      preset_entity: "input_select.living_room_media_preset",
+      brightness_entity: "input_number.living_room_media_brightness",
+      fan_light_entity: "light.living_room_fan_light_light",
+      ceiling_light_entity: "light.grouplivingroomcanlights",
+      other_lights_sensor: "sensor.other_indoor_lights_on",
+      ...config,
+    };
+    this._lastSig = "";
+    this._render();
+  }
+
+  set hass(hass) {
+    this._hass = hass;
+    const sig = this._computeSignature();
+    if (sig !== this._lastSig) {
+      this._lastSig = sig;
+      this._render();
+    }
+  }
+
+  getCardSize() {
+    return 10;
+  }
+
+  _getState(entityId) {
+    return this._hass?.states?.[entityId] || null;
+  }
+
+  _getLiveHaPlexPlayers() {
+    if (!this._hass?.states) return [];
+    const results = [];
+    for (const [eid, st] of Object.entries(this._hass.states)) {
+      if (!eid.startsWith("media_player.")) continue;
+      const isPlex = eid.includes("plex") || eid === "media_player.shield_2";
+      if (!isPlex) continue;
+      if (st.state === "playing" || st.state === "paused" || st.state === "buffering") {
+        const attr = st.attributes || {};
+        const contentType = String(attr.media_content_type || "").toLowerCase();
+        const isEpisode = contentType === "tvshow" || contentType === "episode" || Boolean(attr.media_series_title);
+        const season = Number(attr.media_season || 0);
+        const ep = Number(attr.media_episode || 0);
+        const epCode =
+          isEpisode && season && ep
+            ? `S${String(season).padStart(2, "0")}E${String(ep).padStart(2, "0")}`
+            : "";
+        const durationSec = Number(attr.media_duration || 0);
+        const posSec = Number(attr.media_position || 0);
+        const pct = durationSec > 0 ? Math.min(100, Math.round((posSec / durationSec) * 100)) : 0;
+
+        results.push({
+          entity_id: eid,
+          media_type: isEpisode ? "episode" : "movie",
+          title: attr.media_title || attr.friendly_name || "Now Playing",
+          show_title: isEpisode ? attr.media_series_title || "" : "",
+          episode_code: epCode,
+          year: attr.media_year || null,
+          state: st.state,
+          user: attr.username || "Living Room",
+          profile: String(attr.username || "").toLowerCase().includes("cara") ? "cara" : "drew",
+          player: attr.friendly_name || eid.replace("media_player.", ""),
+          progress_percent: pct,
+          elapsed_min: Math.round(posSec / 60),
+          duration_min: Math.round(durationSec / 60),
+          resolution: "",
+          decision: "",
+          entity_picture: attr.entity_picture || "",
+        });
+      }
+    }
+    return results;
+  }
+
+  _getNowPlaying() {
+    const hub = this._getState(this._config.hub_entity);
+    const tautulliSessions = Array.isArray(hub?.attributes?.now_playing)
+      ? hub.attributes.now_playing
+      : [];
+    const haSessions = this._getLiveHaPlexPlayers();
+
+    if (tautulliSessions.length > 0) {
+      return tautulliSessions.map((sess) => {
+        const matched = haSessions.find(
+          (hp) =>
+            (hp.title && sess.title && hp.title.toLowerCase() === sess.title.toLowerCase()) ||
+            (hp.player && sess.player && hp.player.toLowerCase().includes(sess.player.toLowerCase()))
+        );
+        return {
+          ...sess,
+          entity_id: matched?.entity_id || sess.entity_id || "",
+          entity_picture: matched?.entity_picture || sess.entity_picture || "",
+        };
+      });
+    }
+    return haSessions;
+  }
+
+  _computeSignature() {
+    const hub = this._getState(this._config.hub_entity);
+    const mm = this._getState(this._config.media_mode_entity);
+    const preset = this._getState(this._config.preset_entity);
+    const bright = this._getState(this._config.brightness_entity);
+    const fan = this._getState(this._config.fan_light_entity);
+    const can = this._getState(this._config.ceiling_light_entity);
+    const other = this._getState(this._config.other_lights_sensor);
+    const haPlaying = this._getLiveHaPlexPlayers()
+      .map((p) => `${p.entity_id}:${p.state}:${p.title}:${p.progress_percent}`)
+      .join(",");
+
+    return JSON.stringify({
+      h: hub?.state,
+      hu: hub?.attributes?.updated,
+      hc: hub?.attributes?.configured,
+      hn: (hub?.attributes?.now_playing || []).length,
+      hw: (hub?.attributes?.watched || []).length,
+      mm: mm?.state,
+      pr: preset?.state,
+      br: bright?.state,
+      fn: fan?.state,
+      cn: can?.state,
+      cb: can?.attributes?.brightness,
+      cr: can?.attributes?.rgb_color,
+      ot: other?.state,
+      or: other?.attributes?.active_rooms,
+      hp: haPlaying,
+      prof: this._profile,
+      filt: this._mediaFilter,
+      ref: this._refreshing,
+    });
+  }
+
+  _esc(val) {
+    return String(val ?? "")
+      .replace(/&/g, "&amp;")
+      .replace(/</g, "&lt;")
+      .replace(/>/g, "&gt;")
+      .replace(/"/g, "&quot;")
+      .replace(/'/g, "&#39;");
+  }
+
+  _paletteForTitle(title) {
+    let hash = 0;
+    const str = String(title || "Plex");
+    for (let i = 0; i < str.length; i += 1) {
+      hash = (hash * 31 + str.charCodeAt(i)) >>> 0;
+    }
+    return POSTER_PALETTES[hash % POSTER_PALETTES.length];
+  }
+
+  _initialsForTitle(title) {
+    const words = String(title || "PX")
+      .replace(/[^A-Za-z0-9\s]/g, "")
+      .trim()
+      .split(/\s+/)
+      .filter(Boolean);
+    if (!words.length) return "PX";
+    if (words.length === 1) return words[0].slice(0, 2).toUpperCase();
+    return (words[0][0] + words[1][0]).toUpperCase();
+  }
+
+  _call(domain, service, data = {}) {
+    if (!this._hass) return;
+    this._hass.callService(domain, service, data);
+  }
+
+  _formatTimeRemaining(elapsedMin, durationMin) {
+    if (!durationMin || durationMin <= 0) return "";
+    const left = Math.max(0, durationMin - (elapsedMin || 0));
+    if (left >= 60) {
+      const h = Math.floor(left / 60);
+      const m = left % 60;
+      return `${h}h ${m}m left`;
+    }
+    return `${left}m left`;
+  }
+
+  _renderPoster(item, large = false) {
+    const labelTitle = item.show_title || item.title;
+    const [c1, c2, c3] = this._paletteForTitle(labelTitle);
+    const initials = this._initialsForTitle(labelTitle);
+    const cls = large ? "poster-lg" : "poster-sm";
+    if (item.entity_picture) {
+      return `<div class="${cls}" style="background-image:url('${this._esc(item.entity_picture)}');background-size:cover;background-position:center;"></div>`;
+    }
+    const kindTag = item.media_type === "episode" ? "TV" : "FILM";
+    return `
+      <div class="${cls} poster-art" style="background:linear-gradient(145deg, ${c1}, ${c2});">
+        <span class="poster-accent" style="background:${c3};"></span>
+        <span class="poster-initials">${this._esc(initials)}</span>
+        <span class="poster-kind">${kindTag}</span>
+      </div>
+    `;
+  }
+
+  _renderNowPlaying(sessions) {
+    if (!sessions.length) {
+      return `
+        <div class="now-idle">
+          <div class="idle-icon">🎬</div>
+          <div class="idle-text">
+            <div class="idle-title">Nothing Playing Right Now</div>
+            <div class="idle-sub">Start a movie or show on Plex — tap <strong>Media Mode</strong> to dim the living room for movie night.</div>
+          </div>
+        </div>
+      `;
+    }
+
+    return sessions
+      .map((s) => {
+        const isPaused = s.state === "paused";
+        const heading = s.show_title ? s.show_title : s.title;
+        const subtitle = s.show_title
+          ? `${s.episode_code ? s.episode_code + " • " : ""}${s.title}`
+          : s.year
+            ? `Movie • ${s.year}`
+            : "Movie";
+        const qualityBits = [s.resolution, s.decision].filter(Boolean).join(" • ");
+        const rem = this._formatTimeRemaining(s.elapsed_min, s.duration_min);
+        const profileClass = s.profile === "cara" ? "badge-cara" : "badge-drew";
+        const controls = s.entity_id
+          ? `
+            <div class="transport">
+              <button class="btn-icon" data-action="play-pause" data-entity="${this._esc(s.entity_id)}" title="${isPaused ? "Resume" : "Pause"}">
+                ${isPaused ? "▶" : "❚❚"}
+              </button>
+              <button class="btn-icon" data-action="stop" data-entity="${this._esc(s.entity_id)}" title="Stop">■</button>
+            </div>
+          `
+          : "";
+
+        return `
+          <div class="now-card">
+            ${this._renderPoster(s, true)}
+            <div class="now-body">
+              <div class="now-top">
+                <span class="pill-live ${isPaused ? "paused" : ""}">
+                  <span class="dot"></span>${isPaused ? "Paused" : "Playing"}
+                </span>
+                <span class="badge-user ${profileClass}">${this._esc(s.user)}</span>
+                ${qualityBits ? `<span class="badge-tech">${this._esc(qualityBits)}</span>` : ""}
+              </div>
+              <div class="now-title">${this._esc(heading)}</div>
+              <div class="now-sub">${this._esc(subtitle)}</div>
+              <div class="now-meta">
+                <span>📺 ${this._esc(s.player)}</span>
+                ${rem ? `<span>• ${this._esc(rem)}</span>` : ""}
+              </div>
+              <div class="progress-row">
+                <div class="progress-track">
+                  <div class="progress-fill" style="width:${Math.min(100, Math.max(0, Number(s.progress_percent || 0)))}%"></div>
+                </div>
+                <span class="progress-pct">${Math.round(Number(s.progress_percent || 0))}%</span>
+              </div>
+            </div>
+            ${controls}
+          </div>
+        `;
+      })
+      .join("");
+  }
+
+  _renderLightingDeck() {
+    const mmOn = this._getState(this._config.media_mode_entity)?.state === "on";
+    const activePreset =
+      this._getState(this._config.preset_entity)?.state || "Cinema Amber";
+    const brightnessVal =
+      this._pendingBrightness ??
+      Math.round(Number(this._getState(this._config.brightness_entity)?.state || 18));
+
+    const fanState = this._getState(this._config.fan_light_entity);
+    const fanOn = fanState?.state === "on";
+
+    const canState = this._getState(this._config.ceiling_light_entity);
+    const canOn = canState?.state === "on";
+    const canPct =
+      canOn && canState?.attributes?.brightness != null
+        ? Math.round((Number(canState.attributes.brightness) / 255) * 100)
+        : 0;
+    const canRgb = Array.isArray(canState?.attributes?.rgb_color)
+      ? `rgb(${canState.attributes.rgb_color.join(",")})`
+      : "#ff8a2b";
+
+    const otherSensor = this._getState(this._config.other_lights_sensor);
+    const otherCount = Number(otherSensor?.state || 0);
+    const activeRooms = Array.isArray(otherSensor?.attributes?.active_rooms)
+      ? otherSensor.attributes.active_rooms
+      : [];
+
+    const activePresetObj =
+      MEDIA_PRESETS.find((p) => p.name === activePreset) || MEDIA_PRESETS[0];
+
+    const presetButtons = MEDIA_PRESETS.map((p) => {
+      const selected = p.name === activePreset;
+      return `
+        <button
+          class="preset-chip ${selected ? "selected" : ""}"
+          data-action="select-preset"
+          data-preset="${this._esc(p.name)}"
+          title="${this._esc(p.name)} — ${this._esc(p.desc)}"
+          style="--swatch:${p.swatch};--glow:${p.glow};"
+        >
+          <span class="swatch"></span>
+          <span class="preset-label">${this._esc(p.short)}</span>
+        </button>
+      `;
+    }).join("");
+
+    const roomTags = activeRooms.length
+      ? `<div class="other-rooms">${activeRooms
+          .slice(0, 5)
+          .map((r) => `<span class="room-pill">${this._esc(r)}</span>`)
+          .join("")}${activeRooms.length > 5 ? `<span class="room-pill">+${activeRooms.length - 5}</span>` : ""}</div>`
+      : `<div class="other-rooms"><span class="room-pill all-clear">All other indoor rooms are off</span></div>`;
+
+    return `
+      <div class="lighting-deck">
+        <div class="deck-actions">
+          <button
+            class="btn-media-mode ${mmOn ? "active" : ""}"
+            data-action="media-mode"
+            style="--mode-glow:${activePresetObj.glow};--mode-accent:${activePresetObj.swatch};"
+          >
+            <span class="btn-icon-lg">🍿</span>
+            <span class="btn-copy">
+              <span class="btn-title">${mmOn ? "Media Mode Active" : "Living Room Media Mode"}</span>
+              <span class="btn-sub">Fan light off • Ceiling → ${this._esc(activePreset)} (${brightnessVal}%)</span>
+            </span>
+          </button>
+          <button class="btn-normal" data-action="normal-mode" title="Restore normal warm white ceiling lighting">
+            ☀️ Normal
+          </button>
+        </div>
+
+        <div class="device-pills">
+          <button class="dev-pill ${fanOn ? "is-on" : ""}" data-action="toggle-fan-light">
+            <span class="dev-dot" style="background:${fanOn ? "#fbbf24" : "#475569"};"></span>
+            <span>Fan Light</span>
+            <strong>${fanOn ? "ON" : "OFF"}</strong>
+          </button>
+          <button class="dev-pill ${canOn ? "is-on" : ""}" data-action="toggle-can-lights">
+            <span class="dev-dot" style="background:${canOn ? canRgb : "#475569"};"></span>
+            <span>Ceiling Cans</span>
+            <strong>${canOn ? `${canPct}%` : "OFF"}</strong>
+          </button>
+        </div>
+
+        <div class="preset-section">
+          <div class="sub-label">Movie Lighting Color</div>
+          <div class="preset-grid">${presetButtons}</div>
+        </div>
+
+        <div class="slider-row">
+          <span class="sub-label">Ceiling Dim</span>
+          <input
+            type="range"
+            min="5"
+            max="60"
+            step="1"
+            value="${brightnessVal}"
+            class="bright-slider"
+            data-action="brightness"
+            aria-label="Media Mode Ceiling Brightness"
+          />
+          <span class="bright-val">${brightnessVal}%</span>
+        </div>
+
+        <div class="house-off-box">
+          <button class="btn-house-off ${otherCount === 0 ? "all-off" : ""}" data-action="other-lights-off">
+            <span class="house-left">
+              <span>🏠</span>
+              <span>Turn Off All Other Indoor Lights</span>
+            </span>
+            <span class="count-badge">${otherCount > 0 ? `${otherCount} on` : "All off"}</span>
+          </button>
+          ${roomTags}
+        </div>
+      </div>
+    `;
+  }
+
+  _renderStats(statsObj, watchedList) {
+    const empty = {
+      total_plays: 0,
+      total_hours: 0,
+      plays_30d: 0,
+      hours_30d: 0,
+      plays_7d: 0,
+      hours_7d: 0,
+      recent_movies_count: 0,
+      recent_episodes_count: 0,
+      recent_shows_count: 0,
+    };
+
+    const current = statsObj?.[this._profile] || empty;
+    const drewStats = statsObj?.drew || empty;
+    const caraStats = statsObj?.cara || empty;
+
+    // Fallback counts from watched list if stats object has zeros
+    const filteredWatched =
+      this._profile === "both"
+        ? watchedList
+        : watchedList.filter((w) => w.watched_by === this._profile);
+    const moviesCount =
+      current.recent_movies_count ||
+      new Set(filteredWatched.filter((w) => w.media_type === "movie").map((w) => w.title)).size;
+    const showsCount =
+      current.recent_shows_count ||
+      new Set(filteredWatched.filter((w) => w.media_type === "episode").map((w) => w.show_title)).size;
+    const epCount =
+      current.recent_episodes_count ||
+      filteredWatched.filter((w) => w.media_type === "episode").length;
+
+    const totalCombined = (drewStats.total_plays || 0) + (caraStats.total_plays || 0);
+    const drewPct = totalCombined > 0 ? Math.round((drewStats.total_plays / totalCombined) * 100) : 50;
+    const caraPct = 100 - drewPct;
+
+    const splitBar =
+      this._profile === "both"
+        ? `
+          <div class="split-card">
+            <div class="split-labels">
+              <span class="split-drew">Drew • <strong>${drewStats.total_plays}</strong> plays (${drewStats.total_hours}h)</span>
+              <span class="split-cara">Cara • <strong>${caraStats.total_plays}</strong> plays (${caraStats.total_hours}h)</span>
+            </div>
+            <div class="split-bar">
+              <div class="split-fill-drew" style="width:${drewPct}%"></div>
+              <div class="split-fill-cara" style="width:${caraPct}%"></div>
+            </div>
+          </div>
+        `
+        : "";
+
+    return `
+      <div class="stats-grid">
+        <div class="stat-tile">
+          <div class="stat-label">Total Plays</div>
+          <div class="stat-val">${this._esc(current.total_plays)}</div>
+          <div class="stat-foot">${this._esc(current.plays_7d)} this week</div>
+        </div>
+        <div class="stat-tile">
+          <div class="stat-label">Watch Time</div>
+          <div class="stat-val">${this._esc(current.total_hours)}<span class="unit">h</span></div>
+          <div class="stat-foot">${this._esc(current.hours_30d)}h last 30d</div>
+        </div>
+        <div class="stat-tile">
+          <div class="stat-label">Movies</div>
+          <div class="stat-val">${this._esc(moviesCount)}</div>
+          <div class="stat-foot">Recent watched</div>
+        </div>
+        <div class="stat-tile">
+          <div class="stat-label">TV Shows</div>
+          <div class="stat-val">${this._esc(showsCount)}</div>
+          <div class="stat-foot">${this._esc(epCount)} episodes</div>
+        </div>
+      </div>
+      ${splitBar}
+    `;
+  }
+
+  _renderWatched(watchedList) {
+    const query = this._search.trim().toLowerCase();
+    const filtered = watchedList.filter((item) => {
+      if (this._profile !== "both" && item.watched_by !== this._profile) return false;
+      if (this._mediaFilter !== "all" && item.media_type !== this._mediaFilter) return false;
+      if (query) {
+        const hay = `${item.title} ${item.show_title || ""} ${item.episode_code || ""} ${item.watched_by_name || ""}`.toLowerCase();
+        if (!hay.includes(query)) return false;
+      }
+      return true;
+    });
+
+    if (!filtered.length) {
+      return `
+        <div class="empty-watched">
+          No watched ${this._mediaFilter === "movie" ? "movies" : this._mediaFilter === "episode" ? "TV episodes" : "titles"} match this filter yet.
+        </div>
+      `;
+    }
+
+    return `
+      <div class="watched-grid">
+        ${filtered
+          .map((item) => {
+            const isEp = item.media_type === "episode";
+            const primary = isEp ? item.show_title || item.title : item.title;
+            const secondary = isEp
+              ? `${item.episode_code ? item.episode_code + " • " : ""}${item.title}`
+              : `${item.year || "Movie"} • ${item.duration_min || 0}m`;
+            const userCls = item.watched_by === "cara" ? "badge-cara" : "badge-drew";
+            const pct = Math.min(100, Math.max(0, Number(item.percent_complete || 0)));
+
+            return `
+              <div class="watched-item">
+                ${this._renderPoster(item, false)}
+                <div class="watched-info">
+                  <div class="watched-head">
+                    <span class="watched-title" title="${this._esc(primary)}">${this._esc(primary)}</span>
+                    <span class="badge-user ${userCls}">${this._esc(item.watched_by_name || item.watched_by)}</span>
+                  </div>
+                  <div class="watched-sub" title="${this._esc(secondary)}">${this._esc(secondary)}</div>
+                  <div class="watched-foot">
+                    <span>${this._esc(item.watched_date || "")}</span>
+                    <span>${pct >= 90 ? "✓ Watched" : `${pct}%`}</span>
+                  </div>
+                  <div class="mini-bar">
+                    <div class="mini-fill" style="width:${pct}%"></div>
+                  </div>
+                </div>
+              </div>
+            `;
+          })
+          .join("")}
+      </div>
+    `;
+  }
+
+  _bindEvents() {
+    const root = this.shadowRoot;
+    if (!root) return;
+
+    root.querySelectorAll("[data-profile]").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        this._profile = btn.getAttribute("data-profile") || "both";
+        this._lastSig = this._computeSignature();
+        this._render();
+      });
+    });
+
+    root.querySelectorAll("[data-filter]").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        this._mediaFilter = btn.getAttribute("data-filter") || "all";
+        this._lastSig = this._computeSignature();
+        this._render();
+      });
+    });
+
+    const searchInput = root.querySelector(".search-input");
+    if (searchInput) {
+      searchInput.addEventListener("input", (e) => {
+        this._search = e.target.value || "";
+        const wrap = root.querySelector(".watched-wrap");
+        const hub = this._getState(this._config.hub_entity);
+        const watched = Array.isArray(hub?.attributes?.watched) ? hub.attributes.watched : [];
+        if (wrap) wrap.innerHTML = this._renderWatched(watched);
+      });
+    }
+
+    const refreshBtn = root.querySelector('[data-action="refresh"]');
+    if (refreshBtn) {
+      refreshBtn.addEventListener("click", () => {
+        this._refreshing = true;
+        this._render();
+        this._call("script", "plex_media_refresh");
+        window.setTimeout(() => {
+          this._refreshing = false;
+          this._render();
+        }, 1800);
+      });
+    }
+
+    const mmBtn = root.querySelector('[data-action="media-mode"]');
+    if (mmBtn) {
+      mmBtn.addEventListener("click", () => {
+        const preset =
+          this._getState(this._config.preset_entity)?.state || "Cinema Amber";
+        const bright = Math.round(
+          Number(this._getState(this._config.brightness_entity)?.state || 18)
+        );
+        this._call("script", "living_room_media_mode", {
+          preset,
+          brightness_pct: bright,
+        });
+      });
+    }
+
+    const normalBtn = root.querySelector('[data-action="normal-mode"]');
+    if (normalBtn) {
+      normalBtn.addEventListener("click", () => {
+        this._call("script", "living_room_normal_mode");
+      });
+    }
+
+    root.querySelectorAll('[data-action="select-preset"]').forEach((btn) => {
+      btn.addEventListener("click", () => {
+        const preset = btn.getAttribute("data-preset");
+        if (!preset) return;
+        const bright = Math.round(
+          Number(this._getState(this._config.brightness_entity)?.state || 18)
+        );
+        this._call("script", "living_room_media_mode", {
+          preset,
+          brightness_pct: bright,
+        });
+      });
+    });
+
+    const slider = root.querySelector('[data-action="brightness"]');
+    if (slider) {
+      slider.addEventListener("input", (e) => {
+        const val = Number(e.target.value);
+        this._pendingBrightness = val;
+        const label = root.querySelector(".bright-val");
+        if (label) label.textContent = `${val}%`;
+      });
+      slider.addEventListener("change", (e) => {
+        const val = Number(e.target.value);
+        this._pendingBrightness = null;
+        this._call("input_number", "set_value", {
+          entity_id: this._config.brightness_entity,
+          value: val,
+        });
+        const mmOn = this._getState(this._config.media_mode_entity)?.state === "on";
+        if (mmOn) {
+          this._call("script", "living_room_media_mode", { brightness_pct: val });
+        }
+      });
+    }
+
+    const fanBtn = root.querySelector('[data-action="toggle-fan-light"]');
+    if (fanBtn) {
+      fanBtn.addEventListener("click", () => {
+        this._call("light", "toggle", { entity_id: this._config.fan_light_entity });
+      });
+    }
+
+    const canBtn = root.querySelector('[data-action="toggle-can-lights"]');
+    if (canBtn) {
+      canBtn.addEventListener("click", () => {
+        this._call("light", "toggle", { entity_id: this._config.ceiling_light_entity });
+      });
+    }
+
+    const houseBtn = root.querySelector('[data-action="other-lights-off"]');
+    if (houseBtn) {
+      houseBtn.addEventListener("click", () => {
+        this._call("script", "turn_off_other_indoor_lights");
+      });
+    }
+
+    root.querySelectorAll('[data-action="play-pause"]').forEach((btn) => {
+      btn.addEventListener("click", () => {
+        const eid = btn.getAttribute("data-entity");
+        if (eid) this._call("media_player", "media_play_pause", { entity_id: eid });
+      });
+    });
+
+    root.querySelectorAll('[data-action="stop"]').forEach((btn) => {
+      btn.addEventListener("click", () => {
+        const eid = btn.getAttribute("data-entity");
+        if (eid) this._call("media_player", "media_stop", { entity_id: eid });
+      });
+    });
+  }
+
+  _render() {
+    if (!this.shadowRoot) return;
+
+    const hub = this._getState(this._config.hub_entity);
+    const configured = hub ? hub.attributes?.configured !== false : true;
+    const message = hub?.attributes?.message || "";
+    const updated = hub?.attributes?.updated || "";
+    const stats = hub?.attributes?.stats || {};
+    const watched = Array.isArray(hub?.attributes?.watched) ? hub.attributes.watched : [];
+    const nowPlaying = this._getNowPlaying();
+
+    const setupBanner =
+      hub && !configured
+        ? `<div class="setup-banner">⚙️ <strong>Finish Tautulli Setup:</strong> ${this._esc(message)}</div>`
+        : "";
+
+    this.shadowRoot.innerHTML = `
+      <style>
+        :host {
+          display: block;
+          font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Inter, sans-serif;
+          color: #f1f5f9;
+        }
+        * { box-sizing: border-box; }
+        .shell {
+          background: radial-gradient(circle at top right, rgba(229, 160, 13, 0.12), transparent 38%),
+                      radial-gradient(circle at bottom left, rgba(59, 91, 219, 0.12), transparent 42%),
+                      #0d1117;
+          border: 1px solid rgba(255, 255, 255, 0.08);
+          border-radius: 20px;
+          padding: 20px;
+          box-shadow: 0 20px 50px rgba(0, 0, 0, 0.45);
+        }
+        .topbar {
+          display: flex;
+          flex-wrap: wrap;
+          align-items: center;
+          justify-content: space-between;
+          gap: 12px;
+          margin-bottom: 18px;
+        }
+        .brand {
+          display: flex;
+          align-items: center;
+          gap: 12px;
+        }
+        .brand-mark {
+          width: 40px;
+          height: 40px;
+          border-radius: 12px;
+          background: linear-gradient(135deg, #e5a00d, #f97316);
+          display: grid;
+          place-items: center;
+          font-weight: 800;
+          color: #111827;
+          font-size: 18px;
+          box-shadow: 0 6px 20px rgba(229, 160, 13, 0.35);
+        }
+        .brand h2 {
+          margin: 0;
+          font-size: 20px;
+          font-weight: 700;
+          letter-spacing: -0.02em;
+        }
+        .brand-sub {
+          font-size: 12px;
+          color: #94a3b8;
+          margin-top: 2px;
+        }
+        .topbar-right {
+          display: flex;
+          align-items: center;
+          gap: 10px;
+          flex-wrap: wrap;
+        }
+        .segmented {
+          display: inline-flex;
+          background: rgba(255, 255, 255, 0.05);
+          border: 1px solid rgba(255, 255, 255, 0.08);
+          border-radius: 12px;
+          padding: 3px;
+          gap: 3px;
+        }
+        .seg-btn {
+          border: none;
+          background: transparent;
+          color: #cbd5e1;
+          padding: 6px 13px;
+          border-radius: 9px;
+          font-size: 13px;
+          font-weight: 600;
+          cursor: pointer;
+          transition: all 0.16s ease;
+        }
+        .seg-btn:hover { color: #ffffff; background: rgba(255, 255, 255, 0.06); }
+        .seg-btn.active {
+          background: linear-gradient(135deg, #e5a00d, #d97706);
+          color: #0f172a;
+          box-shadow: 0 2px 10px rgba(229, 160, 13, 0.35);
+        }
+        .btn-refresh {
+          border: 1px solid rgba(255, 255, 255, 0.1);
+          background: rgba(255, 255, 255, 0.05);
+          color: #e2e8f0;
+          border-radius: 10px;
+          padding: 7px 12px;
+          font-size: 12px;
+          font-weight: 600;
+          cursor: pointer;
+        }
+        .btn-refresh:hover { background: rgba(255, 255, 255, 0.1); }
+        .setup-banner {
+          background: rgba(229, 160, 13, 0.12);
+          border: 1px solid rgba(229, 160, 13, 0.35);
+          color: #fde68a;
+          border-radius: 12px;
+          padding: 10px 14px;
+          font-size: 12.5px;
+          margin-bottom: 16px;
+        }
+        .top-grid {
+          display: grid;
+          grid-template-columns: 1.25fr 1fr;
+          gap: 16px;
+          margin-bottom: 18px;
+        }
+        @media (max-width: 900px) {
+          .top-grid { grid-template-columns: 1fr; }
+        }
+        .panel {
+          background: rgba(255, 255, 255, 0.035);
+          border: 1px solid rgba(255, 255, 255, 0.07);
+          border-radius: 16px;
+          padding: 16px;
+        }
+        .panel-header {
+          display: flex;
+          align-items: center;
+          justify-content: space-between;
+          margin-bottom: 12px;
+          gap: 8px;
+        }
+        .panel-title {
+          font-size: 13px;
+          font-weight: 700;
+          text-transform: uppercase;
+          letter-spacing: 0.07em;
+          color: #94a3b8;
+        }
+        .now-card {
+          display: flex;
+          align-items: center;
+          gap: 14px;
+          background: rgba(15, 23, 42, 0.72);
+          border: 1px solid rgba(229, 160, 13, 0.25);
+          border-radius: 14px;
+          padding: 12px;
+        }
+        .now-card + .now-card { margin-top: 10px; }
+        .poster-lg {
+          width: 72px;
+          height: 104px;
+          border-radius: 10px;
+          flex-shrink: 0;
+          position: relative;
+          overflow: hidden;
+          display: flex;
+          flex-direction: column;
+          align-items: center;
+          justify-content: center;
+          box-shadow: 0 8px 20px rgba(0, 0, 0, 0.45);
+        }
+        .poster-sm {
+          width: 46px;
+          height: 66px;
+          border-radius: 8px;
+          flex-shrink: 0;
+          position: relative;
+          overflow: hidden;
+          display: flex;
+          flex-direction: column;
+          align-items: center;
+          justify-content: center;
+        }
+        .poster-accent {
+          position: absolute;
+          top: 0;
+          left: 0;
+          right: 0;
+          height: 3px;
+        }
+        .poster-initials {
+          font-weight: 800;
+          font-size: 16px;
+          letter-spacing: 0.04em;
+          color: rgba(255, 255, 255, 0.92);
+        }
+        .poster-lg .poster-initials { font-size: 22px; }
+        .poster-kind {
+          font-size: 9px;
+          font-weight: 700;
+          letter-spacing: 0.1em;
+          color: rgba(255, 255, 255, 0.65);
+          margin-top: 2px;
+        }
+        .now-body { flex: 1; min-width: 0; }
+        .now-top {
+          display: flex;
+          align-items: center;
+          gap: 6px;
+          flex-wrap: wrap;
+          margin-bottom: 6px;
+        }
+        .pill-live {
+          display: inline-flex;
+          align-items: center;
+          gap: 5px;
+          font-size: 11px;
+          font-weight: 700;
+          color: #4ade80;
+          background: rgba(74, 222, 128, 0.14);
+          border: 1px solid rgba(74, 222, 128, 0.35);
+          padding: 2px 8px;
+          border-radius: 999px;
+        }
+        .pill-live .dot {
+          width: 6px;
+          height: 6px;
+          border-radius: 50%;
+          background: #4ade80;
+        }
+        .pill-live.paused {
+          color: #fbbf24;
+          background: rgba(251, 191, 36, 0.14);
+          border-color: rgba(251, 191, 36, 0.35);
+        }
+        .pill-live.paused .dot { background: #fbbf24; }
+        .badge-user {
+          font-size: 11px;
+          font-weight: 700;
+          padding: 2px 8px;
+          border-radius: 999px;
+          white-space: nowrap;
+        }
+        .badge-drew {
+          background: rgba(56, 189, 248, 0.16);
+          color: #7dd3fc;
+          border: 1px solid rgba(56, 189, 248, 0.35);
+        }
+        .badge-cara {
+          background: rgba(244, 114, 182, 0.16);
+          color: #f9a8d4;
+          border: 1px solid rgba(244, 114, 182, 0.35);
+        }
+        .badge-tech {
+          font-size: 10.5px;
+          color: #cbd5e1;
+          background: rgba(255, 255, 255, 0.08);
+          padding: 2px 7px;
+          border-radius: 6px;
+        }
+        .now-title {
+          font-size: 17px;
+          font-weight: 700;
+          white-space: nowrap;
+          overflow: hidden;
+          text-overflow: ellipsis;
+        }
+        .now-sub {
+          font-size: 13px;
+          color: #cbd5e1;
+          margin-top: 2px;
+          white-space: nowrap;
+          overflow: hidden;
+          text-overflow: ellipsis;
+        }
+        .now-meta {
+          font-size: 12px;
+          color: #94a3b8;
+          margin-top: 6px;
+          display: flex;
+          gap: 6px;
+          flex-wrap: wrap;
+        }
+        .progress-row {
+          display: flex;
+          align-items: center;
+          gap: 8px;
+          margin-top: 9px;
+        }
+        .progress-track {
+          flex: 1;
+          height: 6px;
+          border-radius: 999px;
+          background: rgba(255, 255, 255, 0.1);
+          overflow: hidden;
+        }
+        .progress-fill {
+          height: 100%;
+          background: linear-gradient(90deg, #e5a00d, #fb923c);
+          border-radius: 999px;
+        }
+        .progress-pct { font-size: 11px; color: #cbd5e1; font-weight: 600; }
+        .transport { display: flex; flex-direction: column; gap: 6px; }
+        .btn-icon {
+          width: 34px;
+          height: 34px;
+          border-radius: 10px;
+          border: 1px solid rgba(255, 255, 255, 0.12);
+          background: rgba(255, 255, 255, 0.06);
+          color: #f8fafc;
+          cursor: pointer;
+          font-size: 13px;
+        }
+        .btn-icon:hover { background: rgba(229, 160, 13, 0.22); border-color: rgba(229, 160, 13, 0.5); }
+        .now-idle {
+          display: flex;
+          align-items: center;
+          gap: 14px;
+          padding: 20px 14px;
+          border-radius: 14px;
+          background: rgba(15, 23, 42, 0.55);
+          border: 1px dashed rgba(255, 255, 255, 0.12);
+        }
+        .idle-icon { font-size: 32px; }
+        .idle-title { font-size: 15px; font-weight: 700; }
+        .idle-sub { font-size: 12.5px; color: #94a3b8; margin-top: 3px; line-height: 1.4; }
+
+        /* Lighting Deck */
+        .lighting-deck { display: flex; flex-direction: column; gap: 12px; }
+        .deck-actions { display: flex; gap: 8px; }
+        .btn-media-mode {
+          flex: 1;
+          display: flex;
+          align-items: center;
+          gap: 12px;
+          text-align: left;
+          padding: 12px 14px;
+          border-radius: 14px;
+          border: 1px solid rgba(255, 255, 255, 0.12);
+          background: rgba(255, 255, 255, 0.05);
+          color: #f8fafc;
+          cursor: pointer;
+          transition: all 0.18s ease;
+        }
+        .btn-media-mode:hover {
+          background: rgba(255, 255, 255, 0.09);
+          border-color: var(--mode-accent, #ff8a2b);
+        }
+        .btn-media-mode.active {
+          background: linear-gradient(135deg, rgba(255, 138, 43, 0.22), rgba(15, 23, 42, 0.85));
+          border-color: var(--mode-accent, #ff8a2b);
+          box-shadow: 0 0 22px var(--mode-glow, rgba(255, 138, 43, 0.35));
+        }
+        .btn-icon-lg { font-size: 24px; }
+        .btn-copy { display: flex; flex-direction: column; min-width: 0; }
+        .btn-title { font-size: 14px; font-weight: 700; }
+        .btn-sub { font-size: 11.5px; color: #cbd5e1; margin-top: 2px; }
+        .btn-normal {
+          border: 1px solid rgba(255, 255, 255, 0.1);
+          background: rgba(255, 255, 255, 0.05);
+          color: #e2e8f0;
+          border-radius: 14px;
+          padding: 0 14px;
+          font-size: 12.5px;
+          font-weight: 600;
+          cursor: pointer;
+          white-space: nowrap;
+        }
+        .btn-normal:hover { background: rgba(255, 255, 255, 0.11); }
+        .device-pills { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+        .dev-pill {
+          display: flex;
+          align-items: center;
+          gap: 8px;
+          padding: 8px 11px;
+          border-radius: 10px;
+          border: 1px solid rgba(255, 255, 255, 0.08);
+          background: rgba(15, 23, 42, 0.6);
+          color: #cbd5e1;
+          font-size: 12px;
+          cursor: pointer;
+        }
+        .dev-pill strong { margin-left: auto; color: #f8fafc; }
+        .dev-pill:hover { border-color: rgba(255, 255, 255, 0.2); }
+        .dev-dot { width: 9px; height: 9px; border-radius: 50%; flex-shrink: 0; }
+        .sub-label {
+          font-size: 11px;
+          font-weight: 600;
+          color: #94a3b8;
+          text-transform: uppercase;
+          letter-spacing: 0.05em;
+          margin-bottom: 6px;
+        }
+        .preset-grid {
+          display: grid;
+          grid-template-columns: repeat(5, 1fr);
+          gap: 6px;
+        }
+        @media (max-width: 520px) {
+          .preset-grid { grid-template-columns: repeat(3, 1fr); }
+        }
+        .preset-chip {
+          display: flex;
+          flex-direction: column;
+          align-items: center;
+          gap: 5px;
+          padding: 8px 4px;
+          border-radius: 10px;
+          border: 1px solid rgba(255, 255, 255, 0.08);
+          background: rgba(15, 23, 42, 0.55);
+          color: #cbd5e1;
+          cursor: pointer;
+          font-size: 11px;
+          font-weight: 600;
+          transition: all 0.15s ease;
+        }
+        .preset-chip:hover { border-color: var(--swatch); color: #fff; }
+        .preset-chip.selected {
+          border-color: var(--swatch);
+          background: rgba(255, 255, 255, 0.08);
+          color: #ffffff;
+          box-shadow: 0 0 14px var(--glow);
+        }
+        .swatch {
+          width: 18px;
+          height: 18px;
+          border-radius: 50%;
+          background: var(--swatch);
+          border: 2px solid rgba(255, 255, 255, 0.25);
+        }
+        .slider-row {
+          display: flex;
+          align-items: center;
+          gap: 10px;
+        }
+        .slider-row .sub-label { margin-bottom: 0; white-space: nowrap; }
+        .bright-slider {
+          flex: 1;
+          accent-color: #e5a00d;
+          cursor: pointer;
+        }
+        .bright-val { font-size: 12px; font-weight: 700; width: 34px; text-align: right; }
+        .house-off-box {
+          padding-top: 8px;
+          border-top: 1px solid rgba(255, 255, 255, 0.07);
+        }
+        .btn-house-off {
+          width: 100%;
+          display: flex;
+          align-items: center;
+          justify-content: space-between;
+          gap: 10px;
+          padding: 11px 14px;
+          border-radius: 12px;
+          border: 1px solid rgba(248, 113, 113, 0.35);
+          background: rgba(239, 68, 68, 0.14);
+          color: #fecaca;
+          font-size: 13px;
+          font-weight: 700;
+          cursor: pointer;
+          transition: all 0.16s ease;
+        }
+        .btn-house-off:hover { background: rgba(239, 68, 68, 0.24); }
+        .btn-house-off.all-off {
+          border-color: rgba(74, 222, 128, 0.3);
+          background: rgba(34, 197, 94, 0.1);
+          color: #bbf7d0;
+        }
+        .house-left { display: flex; align-items: center; gap: 8px; }
+        .count-badge {
+          font-size: 11px;
+          padding: 2px 8px;
+          border-radius: 999px;
+          background: rgba(0, 0, 0, 0.3);
+        }
+        .other-rooms {
+          display: flex;
+          flex-wrap: wrap;
+          gap: 5px;
+          margin-top: 7px;
+        }
+        .room-pill {
+          font-size: 11px;
+          padding: 2px 8px;
+          border-radius: 999px;
+          background: rgba(255, 255, 255, 0.06);
+          color: #cbd5e1;
+        }
+        .room-pill.all-clear { color: #86efac; background: rgba(34, 197, 94, 0.1); }
+
+        /* Stats */
+        .stats-grid {
+          display: grid;
+          grid-template-columns: repeat(4, 1fr);
+          gap: 12px;
+          margin-bottom: 12px;
+        }
+        @media (max-width: 720px) {
+          .stats-grid { grid-template-columns: repeat(2, 1fr); }
+        }
+        .stat-tile {
+          background: rgba(255, 255, 255, 0.035);
+          border: 1px solid rgba(255, 255, 255, 0.07);
+          border-radius: 14px;
+          padding: 14px 16px;
+        }
+        .stat-label { font-size: 11.5px; color: #94a3b8; font-weight: 600; text-transform: uppercase; letter-spacing: 0.05em; }
+        .stat-val { font-size: 26px; font-weight: 800; margin-top: 4px; letter-spacing: -0.02em; }
+        .stat-val .unit { font-size: 15px; color: #94a3b8; margin-left: 2px; }
+        .stat-foot { font-size: 11.5px; color: #cbd5e1; margin-top: 3px; }
+        .split-card {
+          background: rgba(255, 255, 255, 0.03);
+          border: 1px solid rgba(255, 255, 255, 0.07);
+          border-radius: 12px;
+          padding: 10px 14px;
+          margin-bottom: 18px;
+        }
+        .split-labels {
+          display: flex;
+          justify-content: space-between;
+          font-size: 12px;
+          margin-bottom: 7px;
+          flex-wrap: wrap;
+          gap: 6px;
+        }
+        .split-drew { color: #7dd3fc; }
+        .split-cara { color: #f9a8d4; }
+        .split-bar {
+          display: flex;
+          height: 7px;
+          border-radius: 999px;
+          overflow: hidden;
+          background: rgba(255, 255, 255, 0.08);
+        }
+        .split-fill-drew { background: linear-gradient(90deg, #0ea5e9, #38bdf8); }
+        .split-fill-cara { background: linear-gradient(90deg, #ec4899, #f472b6); }
+
+        /* Watched History */
+        .watched-controls {
+          display: flex;
+          align-items: center;
+          justify-content: space-between;
+          flex-wrap: wrap;
+          gap: 10px;
+          margin-bottom: 14px;
+        }
+        .search-input {
+          background: rgba(15, 23, 42, 0.75);
+          border: 1px solid rgba(255, 255, 255, 0.1);
+          color: #f1f5f9;
+          border-radius: 10px;
+          padding: 7px 12px;
+          font-size: 13px;
+          min-width: 210px;
+          outline: none;
+        }
+        .search-input:focus { border-color: #e5a00d; }
+        .watched-grid {
+          display: grid;
+          grid-template-columns: repeat(auto-fill, minmax(260px, 1fr));
+          gap: 10px;
+        }
+        .watched-item {
+          display: flex;
+          gap: 11px;
+          padding: 10px;
+          border-radius: 12px;
+          background: rgba(15, 23, 42, 0.65);
+          border: 1px solid rgba(255, 255, 255, 0.06);
+          transition: border-color 0.15s ease;
+        }
+        .watched-item:hover { border-color: rgba(229, 160, 13, 0.35); }
+        .watched-info { flex: 1; min-width: 0; display: flex; flex-direction: column; justify-content: center; }
+        .watched-head { display: flex; align-items: center; justify-content: space-between; gap: 6px; }
+        .watched-title {
+          font-size: 13.5px;
+          font-weight: 700;
+          white-space: nowrap;
+          overflow: hidden;
+          text-overflow: ellipsis;
+        }
+        .watched-sub {
+          font-size: 12px;
+          color: #94a3b8;
+          margin-top: 2px;
+          white-space: nowrap;
+          overflow: hidden;
+          text-overflow: ellipsis;
+        }
+        .watched-foot {
+          display: flex;
+          justify-content: space-between;
+          font-size: 11px;
+          color: #64748b;
+          margin-top: 6px;
+        }
+        .mini-bar {
+          height: 3px;
+          border-radius: 999px;
+          background: rgba(255, 255, 255, 0.08);
+          margin-top: 4px;
+          overflow: hidden;
+        }
+        .mini-fill {
+          height: 100%;
+          background: #e5a00d;
+        }
+        .empty-watched {
+          text-align: center;
+          padding: 24px;
+          color: #94a3b8;
+          font-size: 13px;
+        }
+        .footer-meta {
+          margin-top: 14px;
+          text-align: right;
+          font-size: 11px;
+          color: #64748b;
+        }
+      </style>
+
+      <div class="shell">
+        <div class="topbar">
+          <div class="brand">
+            <div class="brand-mark">▶</div>
+            <div>
+              <h2>${this._esc(this._config.title)}</h2>
+              <div class="brand-sub">Drew &amp; Cara • Living Room Theater</div>
+            </div>
+          </div>
+
+          <div class="topbar-right">
+            <div class="segmented" role="tablist" aria-label="Profile Filter">
+              <button class="seg-btn ${this._profile === "both" ? "active" : ""}" data-profile="both">Both</button>
+              <button class="seg-btn ${this._profile === "drew" ? "active" : ""}" data-profile="drew">Drew</button>
+              <button class="seg-btn ${this._profile === "cara" ? "active" : ""}" data-profile="cara">Cara</button>
+            </div>
+            <button class="btn-refresh" data-action="refresh">
+              ${this._refreshing ? "Syncing…" : "↻ Sync"}
+            </button>
+          </div>
+        </div>
+
+        ${setupBanner}
+
+        <div class="top-grid">
+          <div class="panel">
+            <div class="panel-header">
+              <span class="panel-title">Now Playing</span>
+              <span class="badge-tech">${nowPlaying.length ? `${nowPlaying.length} active` : "Standby"}</span>
+            </div>
+            ${this._renderNowPlaying(nowPlaying)}
+          </div>
+
+          <div class="panel">
+            <div class="panel-header">
+              <span class="panel-title">Living Room &amp; House Lights</span>
+              <span class="badge-tech">Theater Controls</span>
+            </div>
+            ${this._renderLightingDeck()}
+          </div>
+        </div>
+
+        ${this._renderStats(stats, watched)}
+
+        <div class="panel">
+          <div class="watched-controls">
+            <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap;">
+              <span class="panel-title">Movies &amp; Shows Watched</span>
+              <div class="segmented" role="tablist" aria-label="Media Type Filter">
+                <button class="seg-btn ${this._mediaFilter === "all" ? "active" : ""}" data-filter="all">All</button>
+                <button class="seg-btn ${this._mediaFilter === "movie" ? "active" : ""}" data-filter="movie">Movies</button>
+                <button class="seg-btn ${this._mediaFilter === "episode" ? "active" : ""}" data-filter="episode">TV Shows</button>
+              </div>
+            </div>
+            <input
+              type="search"
+              class="search-input"
+              placeholder="Search watched titles…"
+              value="${this._esc(this._search)}"
+            />
+          </div>
+          <div class="watched-wrap">
+            ${this._renderWatched(watched)}
+          </div>
+        </div>
+
+        ${updated ? `<div class="footer-meta">Last synced: ${this._esc(updated)}</div>` : ""}
+      </div>
+    `;
+
+    this._bindEvents();
+  }
+}
+
+if (!customElements.get("plex-media-card")) {
+  customElements.define("plex-media-card", PlexMediaCard);
+}
+
+window.customCards = window.customCards || [];
+if (!window.customCards.some((c) => c.type === "plex-media-card")) {
+  window.customCards.push({
+    type: "plex-media-card",
+    name: "Plex Media Hub Card",
+    description: "Plex Now Playing, Drew & Cara watch stats/history, and Living Room Media Mode lights.",
+  });
+}
+
+  </script>
+
+  <script>
+    const PRESET_RGB = {
+      "Cinema Amber": [255, 138, 43],
+      "Midnight Indigo": [42, 66, 198],
+      "Sunset Violet": [155, 58, 196],
+      "Warm Candlelight": [255, 190, 118],
+      "Theater Dark": null,
+    };
+
+    const SAMPLE_WATCHED = [
+      { id: "1", media_type: "movie", title: "Dune: Part Two", show_title: "", episode_code: "", year: 2024, watched_by: "drew", watched_by_name: "Drew", watched_date: "2026-12-05", duration_min: 166, percent_complete: 100 },
+      { id: "2", media_type: "episode", title: "Trojan's Horse", show_title: "Severance", episode_code: "S02E05", year: 2025, watched_by: "cara", watched_by_name: "Cara", watched_date: "2026-12-05", duration_min: 48, percent_complete: 100 },
+      { id: "3", media_type: "episode", title: "Forever", show_title: "The Bear", episode_code: "S03E10", year: 2024, watched_by: "cara", watched_by_name: "Cara", watched_date: "2026-12-04", duration_min: 39, percent_complete: 100 },
+      { id: "4", media_type: "movie", title: "Interstellar", show_title: "", episode_code: "", year: 2014, watched_by: "drew", watched_by_name: "Drew", watched_date: "2026-12-03", duration_min: 169, percent_complete: 100 },
+      { id: "5", media_type: "episode", title: "So Long, Farewell", show_title: "Ted Lasso", episode_code: "S03E12", year: 2023, watched_by: "cara", watched_by_name: "Cara", watched_date: "2026-12-02", duration_min: 75, percent_complete: 100 },
+      { id: "6", media_type: "movie", title: "Oppenheimer", show_title: "", episode_code: "", year: 2023, watched_by: "drew", watched_by_name: "Drew", watched_date: "2026-12-01", duration_min: 180, percent_complete: 100 },
+      { id: "7", media_type: "movie", title: "Knives Out", show_title: "", episode_code: "", year: 2019, watched_by: "cara", watched_by_name: "Cara", watched_date: "2026-11-29", duration_min: 130, percent_complete: 100 },
+      { id: "8", media_type: "episode", title: "The Rains of Castamere", show_title: "Shogun", episode_code: "S01E08", year: 2024, watched_by: "drew", watched_by_name: "Drew", watched_date: "2026-11-28", duration_min: 59, percent_complete: 100 },
+      { id: "9", media_type: "episode", title: "Chicanery", show_title: "Silo", episode_code: "S02E06", year: 2024, watched_by: "drew", watched_by_name: "Drew", watched_date: "2026-11-26", duration_min: 51, percent_complete: 95 },
+    ];
+
+    const SAMPLE_STATS = {
+      both: { total_plays: 412, total_hours: 284.5, plays_30d: 49, hours_30d: 38.2, plays_7d: 9, hours_7d: 7.4, recent_movies_count: 64, recent_episodes_count: 146, recent_shows_count: 18 },
+      drew: { total_plays: 238, total_hours: 162.4, plays_30d: 28, hours_30d: 22.6, plays_7d: 5, hours_7d: 4.5, recent_movies_count: 41, recent_episodes_count: 79, recent_shows_count: 11 },
+      cara: { total_plays: 174, total_hours: 122.1, plays_30d: 21, hours_30d: 15.6, plays_7d: 4, hours_7d: 2.9, recent_movies_count: 23, recent_episodes_count: 67, recent_shows_count: 9 },
+    };
+
+    const SESSIONS_MOVIE = [
+      {
+        session_key: "101",
+        entity_id: "media_player.plex_living_room_shield",
+        media_type: "movie",
+        title: "Dune: Part Two",
+        show_title: "",
+        episode_code: "",
+        year: 2024,
+        state: "playing",
+        user: "Drew",
+        profile: "drew",
+        player: "Living Room Shield TV",
+        progress_percent: 68,
+        elapsed_min: 113,
+        duration_min: 166,
+        resolution: "4K HDR",
+        decision: "Direct Play",
+      },
+    ];
+
+    const SESSIONS_DUAL = [
+      ...SESSIONS_MOVIE,
+      {
+        session_key: "102",
+        entity_id: "media_player.plex_cara_ipad",
+        media_type: "episode",
+        title: "Woe's Hollow",
+        show_title: "Severance",
+        episode_code: "S02E04",
+        year: 2025,
+        state: "playing",
+        user: "Cara",
+        profile: "cara",
+        player: "Cara's iPad Pro",
+        progress_percent: 42,
+        elapsed_min: 20,
+        duration_min: 48,
+        resolution: "1080p",
+        decision: "Direct Play",
+      },
+    ];
+
+    let toastTimer = null;
+    function showToast(msg) {
+      const el = document.getElementById("toast");
+      el.textContent = msg;
+      el.classList.add("show");
+      clearTimeout(toastTimer);
+      toastTimer = setTimeout(() => el.classList.remove("show"), 2600);
+    }
+
+    const state = {
+      "sensor.plex_media_hub": {
+        state: "1 Playing",
+        attributes: {
+          ok: true,
+          configured: true,
+          updated: "2026-12-06 20:10:00",
+          now_playing: SESSIONS_MOVIE,
+          stats: SAMPLE_STATS,
+          watched: SAMPLE_WATCHED,
+          users: { drew: "Drew", cara: "Cara" },
+        },
+      },
+      "input_boolean.living_room_media_mode": { state: "off", attributes: {} },
+      "input_select.living_room_media_preset": { state: "Cinema Amber", attributes: {} },
+      "input_number.living_room_media_brightness": { state: "18", attributes: {} },
+      "light.living_room_fan_light_light": { state: "on", attributes: { brightness: 204 } },
+      "light.grouplivingroomcanlights": { state: "on", attributes: { brightness: 179, rgb_color: [255, 224, 180] } },
+      "sensor.other_indoor_lights_on": {
+        state: "3",
+        attributes: { active_rooms: ["Kitchen", "Hallway", "Master Bedroom"] },
+      },
+    };
+
+    const card = document.getElementById("card");
+    card.setConfig({ title: "Plex Media Hub" });
+
+    function pushHass() {
+      card.hass = {
+        states: JSON.parse(JSON.stringify(state)),
+        callService(domain, service, data = {}) {
+          if (domain === "script" && service === "living_room_media_mode") {
+            const preset = data.preset || state["input_select.living_room_media_preset"].state;
+            const bright = data.brightness_pct || Number(state["input_number.living_room_media_brightness"].state);
+            state["input_select.living_room_media_preset"].state = preset;
+            state["input_number.living_room_media_brightness"].state = String(bright);
+            state["input_boolean.living_room_media_mode"].state = "on";
+            state["light.living_room_fan_light_light"].state = "off";
+            if (preset === "Theater Dark") {
+              state["light.grouplivingroomcanlights"].state = "off";
+            } else {
+              state["light.grouplivingroomcanlights"].state = "on";
+              state["light.grouplivingroomcanlights"].attributes = {
+                brightness: Math.round((bright / 100) * 255),
+                rgb_color: PRESET_RGB[preset] || [255, 138, 43],
+              };
+            }
+            showToast(`🍿 Media Mode ON — Fan light OFF, Ceiling Cans → ${preset} (${bright}%)`);
+          } else if (domain === "script" && service === "living_room_normal_mode") {
+            state["input_boolean.living_room_media_mode"].state = "off";
+            state["light.grouplivingroomcanlights"].state = "on";
+            state["light.grouplivingroomcanlights"].attributes = { brightness: 179, rgb_color: [255, 224, 180] };
+            showToast("☀️ Restored Living Room Normal Lights (3000K, 70%)");
+          } else if (domain === "script" && service === "turn_off_other_indoor_lights") {
+            state["sensor.other_indoor_lights_on"].state = "0";
+            state["sensor.other_indoor_lights_on"].attributes.active_rooms = [];
+            showToast("🏠 Turned off all other indoor lights (Living Room & exterior untouched)");
+          } else if (domain === "light" && service === "toggle") {
+            const ent = state[data.entity_id];
+            if (ent) {
+              ent.state = ent.state === "on" ? "off" : "on";
+              showToast(`💡 Toggled ${data.entity_id} → ${ent.state.toUpperCase()}`);
+            }
+          } else if (domain === "input_number" && service === "set_value") {
+            state[data.entity_id].state = String(data.value);
+            if (state["input_boolean.living_room_media_mode"].state !== "on") {
+              showToast(`🎚️ Saved Media Mode ceiling brightness: ${data.value}%`);
+            }
+          } else if (domain === "media_player" && service === "media_play_pause") {
+            const list = state["sensor.plex_media_hub"].attributes.now_playing;
+            const sess = list.find((x) => x.entity_id === data.entity_id);
+            if (sess) {
+              sess.state = sess.state === "playing" ? "paused" : "playing";
+              showToast(`${sess.state === "paused" ? "❚❚ Paused" : "▶ Resumed"} ${sess.title}`);
+            }
+          } else if (domain === "media_player" && service === "media_stop") {
+            const remaining = state["sensor.plex_media_hub"].attributes.now_playing.filter(
+              (x) => x.entity_id !== data.entity_id
+            );
+            state["sensor.plex_media_hub"].attributes.now_playing = remaining;
+            state["sensor.plex_media_hub"].state = remaining.length
+              ? `${remaining.length} Playing`
+              : "Idle";
+            showToast("■ Stopped playback");
+          } else if (domain === "script" && service === "plex_media_refresh") {
+            state["sensor.plex_media_hub"].attributes.updated = new Date().toLocaleTimeString();
+            showToast("↻ Synced Plex / Tautulli activity & stats");
+          }
+          pushHass();
+        },
+      };
+    }
+
+    document.getElementById("sim-movie").addEventListener("click", () => {
+      state["sensor.plex_media_hub"].state = "1 Playing";
+      state["sensor.plex_media_hub"].attributes.now_playing = JSON.parse(JSON.stringify(SESSIONS_MOVIE));
+      pushHass();
+    });
+    document.getElementById("sim-dual").addEventListener("click", () => {
+      state["sensor.plex_media_hub"].state = "2 Playing";
+      state["sensor.plex_media_hub"].attributes.now_playing = JSON.parse(JSON.stringify(SESSIONS_DUAL));
+      pushHass();
+    });
+    document.getElementById("sim-idle").addEventListener("click", () => {
+      state["sensor.plex_media_hub"].state = "Idle";
+      state["sensor.plex_media_hub"].attributes.now_playing = [];
+      pushHass();
+    });
+    document.getElementById("sim-rooms").addEventListener("click", () => {
+      state["sensor.other_indoor_lights_on"].state = "4";
+      state["sensor.other_indoor_lights_on"].attributes.active_rooms = ["Kitchen", "Dining Room", "Hallway", "Master Bedroom"];
+      state["light.living_room_fan_light_light"].state = "on";
+      pushHass();
+    });
+
+    pushHass();
+  </script>
+</body>
+</html>
