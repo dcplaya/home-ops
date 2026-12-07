@@ -209,6 +209,12 @@ class TestHaGitSafety(unittest.TestCase):
                 "console.log('plex');\n",
                 encoding="utf-8",
             )
+            # HACS frontend cards under www/community/ must NEVER be synced or deleted
+            (base / "www" / "community" / "bubble-card").mkdir(parents=True)
+            (base / "www" / "community" / "bubble-card" / "bubble-card.js").write_text(
+                "console.log('hacs');\n",
+                encoding="utf-8",
+            )
             (base / "lovelace").mkdir()
             (base / "lovelace" / "plex_media.yaml").write_text(
                 "title: Media\nviews: []\n",

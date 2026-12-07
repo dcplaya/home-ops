@@ -56,6 +56,7 @@ ALLOWED_ROOT_FILES: Set[str] = {
     "scripts.yaml",
     "scenes.yaml",
     "www/ha-git-files-card.js",
+    "www/plex-media-card.js",
 }
 
 ALLOWED_DIRS: Dict[str, Set[str]] = {
@@ -64,7 +65,6 @@ ALLOWED_DIRS: Dict[str, Set[str]] = {
     "themes": {".yaml", ".yml"},
     "scripts": {".py", ".sh"},
     "lovelace": {".yaml", ".yml"},
-    "www": {".js", ".mjs", ".css"},
 }
 if INCLUDE_ESPHOME:
     ALLOWED_DIRS["esphome"] = {".yaml", ".yml"}
