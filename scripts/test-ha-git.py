@@ -53,7 +53,9 @@ class TestStaticValidator(unittest.TestCase):
             Path("esphome/canlight1.yaml"),
             Path("scripts/ha_git.py"),
             Path("dashboards/dashboard_admin.json"),
+            Path("lovelace/plex_media.yaml"),
             Path("www/ha-git-files-card.js"),
+            Path("www/plex-media-card.js"),
         ]
         for rel in allowed:
             with self.subTest(allowed=str(rel)):
@@ -179,6 +181,8 @@ class TestHaGitSafety(unittest.TestCase):
             Path("scripts.yaml"),
             Path("scenes.yaml"),
             Path("www/ha-git-files-card.js"),
+            Path("www/plex-media-card.js"),
+            Path("lovelace/plex_media.yaml"),
             Path("packages/git_sync.yaml"),
             Path("blueprints/automation/homeassistant/motion_light.yaml"),
             Path("themes/bubble/bubble.yaml"),
@@ -197,6 +201,15 @@ class TestHaGitSafety(unittest.TestCase):
             (base / "www").mkdir()
             (base / "www" / "ha-git-files-card.js").write_text(
                 "console.log('ok');\n",
+                encoding="utf-8",
+            )
+            (base / "www" / "plex-media-card.js").write_text(
+                "console.log('plex');\n",
+                encoding="utf-8",
+            )
+            (base / "lovelace").mkdir()
+            (base / "lovelace" / "plex_media.yaml").write_text(
+                "title: Media\nviews: []\n",
                 encoding="utf-8",
             )
             (base / "packages").mkdir()
@@ -222,6 +235,8 @@ class TestHaGitSafety(unittest.TestCase):
                 {
                     "configuration.yaml",
                     "www/ha-git-files-card.js",
+                    "www/plex-media-card.js",
+                    "lovelace/plex_media.yaml",
                     "packages/ok.yaml",
                     "esphome/light.yaml",
                 },

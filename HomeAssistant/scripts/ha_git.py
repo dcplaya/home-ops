@@ -63,6 +63,8 @@ ALLOWED_DIRS: Dict[str, Set[str]] = {
     "blueprints": {".yaml", ".yml"},
     "themes": {".yaml", ".yml"},
     "scripts": {".py", ".sh"},
+    "lovelace": {".yaml", ".yml"},
+    "www": {".js", ".mjs", ".css"},
 }
 if INCLUDE_ESPHOME:
     ALLOWED_DIRS["esphome"] = {".yaml", ".yml"}

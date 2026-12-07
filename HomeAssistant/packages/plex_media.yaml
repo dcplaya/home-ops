@@ -1,0 +1,315 @@
+# =============================================================================
+# Plex Media Hub & Living Room Cinema Lighting Package (Drew & Cara)
+# Install path: /config/packages/plex_media.yaml
+# Companion script: /config/scripts/plex_media.py
+# Companion Lovelace card: /config/www/plex-media-card.js
+# Dashboard YAML: /config/lovelace/plex_media.yaml
+# =============================================================================
+
+input_boolean:
+  living_room_media_mode:
+    name: "Living Room Media Mode"
+    icon: mdi:movie-open-play
+
+input_select:
+  living_room_media_preset:
+    name: "Living Room Media Lighting Preset"
+    icon: mdi:palette
+    options:
+      - "Cinema Amber"
+      - "Midnight Indigo"
+      - "Sunset Violet"
+      - "Warm Candlelight"
+      - "Theater Dark"
+    initial: "Cinema Amber"
+
+  plex_media_profile:
+    name: "Plex Media Active Profile"
+    icon: mdi:account-multiple
+    options:
+      - "Both"
+      - "Drew"
+      - "Cara"
+    initial: "Both"
+
+input_number:
+  living_room_media_brightness:
+    name: "Media Mode Ceiling Brightness"
+    icon: mdi:brightness-6
+    min: 5
+    max: 60
+    step: 1
+    unit_of_measurement: "%"
+    initial: 18
+
+shell_command:
+  plex_media_sync: "python3 /config/scripts/plex_media.py"
+
+template:
+  - trigger:
+      - trigger: event
+        event_type: plex_media_updated
+    sensor:
+      - name: "Plex Media Hub"
+        unique_id: plex_media_hub_sensor
+        icon: >-
+          {% set s = trigger.event.data.status | default('Idle') %}
+          {% if 'Playing' in s %}mdi:plex
+          {% elif s == 'Error' %}mdi:alert-circle-outline
+          {% else %}mdi:movie-open-outline{% endif %}
+        state: "{{ trigger.event.data.status | default('Idle') }}"
+        attributes:
+          ok: "{{ trigger.event.data.ok | default(false) }}"
+          configured: "{{ trigger.event.data.configured | default(false) }}"
+          message: "{{ trigger.event.data.message | default('') }}"
+          updated: "{{ trigger.event.data.updated | default('') }}"
+          now_playing: "{{ trigger.event.data.now_playing | default([]) }}"
+          stats: "{{ trigger.event.data.stats | default({}) }}"
+          watched: "{{ trigger.event.data.watched | default([]) }}"
+          users: "{{ trigger.event.data.users | default({'drew': 'Drew', 'cara': 'Cara'}) }}"
+
+  - sensor:
+      - name: "Other Indoor Lights On"
+        unique_id: other_indoor_lights_on_sensor
+        icon: mdi:lightbulb-group-outline
+        state: >-
+          {% set entities = [
+            'light.groupkitchenlights',
+            'light.kitchen_sink_light',
+            'light.groupdiningroomlights',
+            'light.grouphallwaylights',
+            'light.groupmasterbedroomlights',
+            'light.groupmasterbathroomlights',
+            'light.groupbathroomlights',
+            'light.groupnorthbedroomlights',
+            'light.groupsouthbedroomlights'
+          ] %}
+          {{ expand(entities) | selectattr('state', 'eq', 'on') | list | count }}
+        attributes:
+          active_rooms: >-
+            {% set rooms = [
+              ('Kitchen', 'light.groupkitchenlights'),
+              ('Kitchen Sink', 'light.kitchen_sink_light'),
+              ('Dining Room', 'light.groupdiningroomlights'),
+              ('Hallway', 'light.grouphallwaylights'),
+              ('Master Bedroom', 'light.groupmasterbedroomlights'),
+              ('Master Bathroom', 'light.groupmasterbathroomlights'),
+              ('Guest Bathroom', 'light.groupbathroomlights'),
+              ('North Bedroom', 'light.groupnorthbedroomlights'),
+              ('South Bedroom', 'light.groupsouthbedroomlights')
+            ] %}
+            {% set ns = namespace(on=[]) %}
+            {% for name, ent in rooms %}
+              {% if is_state(ent, 'on') %}
+                {% set ns.on = ns.on + [name] %}
+              {% endif %}
+            {% endfor %}
+            {{ ns.on }}
+
+script:
+  plex_media_refresh:
+    alias: "Plex Media - Refresh Activity & Stats"
+    icon: mdi:refresh
+    mode: single
+    sequence:
+      - action: shell_command.plex_media_sync
+        response_variable: plex_res
+      - variables:
+          parsed: >-
+            {% set raw = plex_res.stdout | default('') | trim %}
+            {% if raw.startswith('{') %}
+              {{ raw | from_json }}
+            {% else %}
+              {{ {
+                'ok': false,
+                'configured': true,
+                'status': 'Error',
+                'message': 'Unexpected sync output (rc=' ~ (plex_res.returncode | default(-1)) ~ ')',
+                'updated': now().strftime('%Y-%m-%d %H:%M:%S'),
+                'now_playing': [],
+                'stats': {},
+                'watched': [],
+                'users': {'drew': 'Drew', 'cara': 'Cara'}
+              } }}
+            {% endif %}
+      - event: plex_media_updated
+        event_data:
+          ok: "{{ parsed.ok }}"
+          configured: "{{ parsed.configured }}"
+          status: "{{ parsed.status }}"
+          message: "{{ parsed.message }}"
+          updated: "{{ parsed.updated }}"
+          now_playing: "{{ parsed.now_playing }}"
+          stats: "{{ parsed.stats }}"
+          watched: "{{ parsed.watched }}"
+          users: "{{ parsed.users }}"
+
+  living_room_media_mode:
+    alias: "Living Room - Media Mode"
+    description: "Turns off the living room fan light and sets ceiling can lights to a movie-watching color."
+    icon: mdi:movie-open-play
+    mode: restart
+    fields:
+      preset:
+        description: "Optional lighting preset name"
+        default: ""
+      brightness_pct:
+        description: "Optional brightness percentage (5-60)"
+        default: 0
+    sequence:
+      - if:
+          - condition: template
+            value_template: "{{ preset | default('') | length > 0 }}"
+        then:
+          - action: input_select.select_option
+            target:
+              entity_id: input_select.living_room_media_preset
+            data:
+              option: "{{ preset }}"
+      - if:
+          - condition: template
+            value_template: "{{ (brightness_pct | default(0) | int(0)) >= 5 }}"
+        then:
+          - action: input_number.set_value
+            target:
+              entity_id: input_number.living_room_media_brightness
+            data:
+              value: "{{ [60, [5, brightness_pct | int(18)] | max] | min }}"
+      - variables:
+          active_preset: "{{ states('input_select.living_room_media_preset') }}"
+          target_brightness: "{{ states('input_number.living_room_media_brightness') | int(18) }}"
+      # Always turn OFF the living room fan light in Media Mode
+      - action: light.turn_off
+        target:
+          entity_id: light.living_room_fan_light_light
+        data:
+          transition: 2
+      # Set ceiling can lights to the selected movie-watching color & dim brightness
+      - choose:
+          - conditions:
+              - condition: template
+                value_template: "{{ active_preset == 'Theater Dark' }}"
+            sequence:
+              - action: light.turn_off
+                target:
+                  entity_id: light.grouplivingroomcanlights
+                data:
+                  transition: 2
+          - conditions:
+              - condition: template
+                value_template: "{{ active_preset == 'Warm Candlelight' }}"
+            sequence:
+              - action: light.turn_on
+                target:
+                  entity_id: light.grouplivingroomcanlights
+                data:
+                  color_temp_kelvin: 2200
+                  brightness_pct: "{{ target_brightness }}"
+                  transition: 2
+          - conditions:
+              - condition: template
+                value_template: "{{ active_preset == 'Midnight Indigo' }}"
+            sequence:
+              - action: light.turn_on
+                target:
+                  entity_id: light.grouplivingroomcanlights
+                data:
+                  rgb_color: [42, 66, 198]
+                  brightness_pct: "{{ target_brightness }}"
+                  transition: 2
+          - conditions:
+              - condition: template
+                value_template: "{{ active_preset == 'Sunset Violet' }}"
+            sequence:
+              - action: light.turn_on
+                target:
+                  entity_id: light.grouplivingroomcanlights
+                data:
+                  rgb_color: [155, 58, 196]
+                  brightness_pct: "{{ target_brightness }}"
+                  transition: 2
+        default:
+          # Default: Cinema Amber — warm, low-glare theater glow
+          - action: light.turn_on
+            target:
+              entity_id: light.grouplivingroomcanlights
+            data:
+              rgb_color: [255, 138, 43]
+              brightness_pct: "{{ target_brightness }}"
+              transition: 2
+      - action: input_boolean.turn_on
+        target:
+          entity_id: input_boolean.living_room_media_mode
+
+  living_room_normal_mode:
+    alias: "Living Room - Normal Lighting"
+    description: "Exits Media Mode and restores normal warm-white living room ceiling lighting."
+    icon: mdi:ceiling-light
+    mode: single
+    sequence:
+      - action: input_boolean.turn_off
+        target:
+          entity_id: input_boolean.living_room_media_mode
+      - action: light.turn_on
+        target:
+          entity_id: light.grouplivingroomcanlights
+        data:
+          color_temp_kelvin: 3000
+          brightness_pct: 70
+          transition: 2
+
+  turn_off_other_indoor_lights:
+    alias: "House - Turn Off All Other Indoor Lights"
+    description: "Turns off every indoor light outside the living room (preserves living room and exterior lights)."
+    icon: mdi:lightbulb-group-off
+    mode: single
+    sequence:
+      - action: light.turn_off
+        target:
+          entity_id:
+            - light.groupkitchenlights
+            - light.kitchen_sink_light
+            - light.groupdiningroomlights
+            - light.grouphallwaylights
+            - light.groupmasterbedroomlights
+            - light.groupmasterbathroomlights
+            - light.groupbathroomlights
+            - light.groupnorthbedroomlights
+            - light.groupsouthbedroomlights
+        data:
+          transition: 2
+
+automation:
+  - id: plex_media_periodic_refresh
+    alias: "Plex Media - Periodic Sync"
+    description: "Refreshes Plex / Tautulli now playing, watched history, and stats on startup and every 5 minutes."
+    triggers:
+      - trigger: homeassistant
+        event: start
+      - trigger: time_pattern
+        minutes: "/5"
+    actions:
+      - if:
+          - condition: template
+            value_template: "{{ trigger.platform == 'homeassistant' }}"
+        then:
+          - delay:
+              seconds: 20
+      - action: script.plex_media_refresh
+    mode: single
+
+  - id: living_room_media_mode_preset_sync
+    alias: "Living Room - Apply Media Mode Preset Changes"
+    description: "Immediately updates living room ceiling lights when Media Mode preset or brightness changes while active."
+    triggers:
+      - trigger: state
+        entity_id:
+          - input_select.living_room_media_preset
+          - input_number.living_room_media_brightness
+    conditions:
+      - condition: state
+        entity_id: input_boolean.living_room_media_mode
+        state: "on"
+    actions:
+      - action: script.living_room_media_mode
+    mode: restart
