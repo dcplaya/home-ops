@@ -39,15 +39,22 @@ class HaGitFilesCard extends HTMLElement {
         this._closeCheckModal();
       }
     };
+    this._onViewportChange = () => {
+      if (this._checkModal && this._overlayShadow) {
+        this._syncBackdropBounds();
+      }
+    };
   }
 
   connectedCallback() {
     window.addEventListener("keydown", this._onKeyDown);
+    window.addEventListener("resize", this._onViewportChange);
     this._ensureCallServiceSubscription();
   }
 
   disconnectedCallback() {
     window.removeEventListener("keydown", this._onKeyDown);
+    window.removeEventListener("resize", this._onViewportChange);
     this._teardownCallServiceSubscription();
     this._destroyOverlay();
   }
@@ -272,6 +279,55 @@ class HaGitFilesCard extends HTMLElement {
     this._overlayShadow = null;
   }
 
+  _getViewAreaRect() {
+    const vw = window.innerWidth || document.documentElement.clientWidth || 1024;
+    const vh = window.innerHeight || document.documentElement.clientHeight || 768;
+    const fallback = { top: 0, left: 0, width: vw, height: vh };
+
+    // Walk up across Shadow DOM boundaries to find the Lovelace Git Sync view container
+    // (excludes HA sidebar and top header bar so only the Git Sync window area is veiled).
+    let preferred = null;
+    let secondary = null;
+    let node = this;
+    for (let i = 0; i < 30 && node; i += 1) {
+      const tag = node.tagName ? node.tagName.toUpperCase() : "";
+      if (node.id === "view" || tag === "HUI-VIEW-CONTAINER") {
+        preferred = node;
+        break;
+      }
+      if (
+        !secondary &&
+        (tag === "HUI-SECTIONS-VIEW" || tag === "HUI-VIEW" || tag === "HUI-PANEL-VIEW")
+      ) {
+        secondary = node;
+      }
+      const root = node.getRootNode ? node.getRootNode() : null;
+      node = node.parentElement || (root && root.host ? root.host : null);
+    }
+
+    const target = preferred || secondary;
+    if (!target || !target.getBoundingClientRect) return fallback;
+    const r = target.getBoundingClientRect();
+    const top = Math.max(0, Math.round(r.top));
+    const left = Math.max(0, Math.round(r.left));
+    const right = Math.min(vw, Math.round(r.right));
+    const bottom = Math.min(vh, Math.round(r.bottom));
+    const width = right - left;
+    const height = bottom - top;
+    if (width < 200 || height < 200) return fallback;
+    return { top, left, width, height };
+  }
+
+  _syncBackdropBounds() {
+    const backdrop = this._overlayShadow && this._overlayShadow.getElementById("backdrop");
+    if (!backdrop) return;
+    const rect = this._getViewAreaRect();
+    backdrop.style.top = `${rect.top}px`;
+    backdrop.style.left = `${rect.left}px`;
+    backdrop.style.width = `${rect.width}px`;
+    backdrop.style.height = `${rect.height}px`;
+  }
+
   _renderOverlay() {
     if (!this._checkModal) {
       this._destroyOverlay();
@@ -383,16 +439,21 @@ class HaGitFilesCard extends HTMLElement {
       `;
     }
 
+    const rect = this._getViewAreaRect();
+
     this._overlayShadow.innerHTML = `
       <style>
         * { box-sizing: border-box; }
         .backdrop {
           position: fixed;
-          inset: 0;
-          z-index: 999999;
-          background: rgba(3, 6, 12, 0.8);
-          backdrop-filter: blur(8px);
-          -webkit-backdrop-filter: blur(8px);
+          top: ${rect.top}px;
+          left: ${rect.left}px;
+          width: ${rect.width}px;
+          height: ${rect.height}px;
+          z-index: 500;
+          background: rgba(255, 255, 255, 0.14);
+          backdrop-filter: blur(7px) saturate(115%);
+          -webkit-backdrop-filter: blur(7px) saturate(115%);
           display: flex;
           align-items: center;
           justify-content: center;
@@ -414,32 +475,34 @@ class HaGitFilesCard extends HTMLElement {
         .dialog {
           width: 100%;
           max-width: 540px;
-          background: linear-gradient(165deg, #131b2b 0%, #0b1019 100%);
+          background: rgba(20, 27, 42, 0.9);
+          backdrop-filter: blur(16px);
+          -webkit-backdrop-filter: blur(16px);
           color: #f1f5f9;
           border-radius: 20px;
           padding: 24px;
-          border: 2px solid rgba(148, 163, 184, 0.25);
-          box-shadow: 0 32px 80px rgba(0, 0, 0, 0.72);
+          border: 2px solid rgba(148, 163, 184, 0.28);
+          box-shadow: 0 22px 54px rgba(15, 23, 42, 0.42);
           animation: popIn 0.18s ease-out;
-          max-height: 90vh;
+          max-height: calc(100% - 24px);
           display: flex;
           flex-direction: column;
         }
         .dialog.tone-valid {
-          border-color: rgba(34, 197, 94, 0.65);
-          box-shadow: 0 32px 80px rgba(0, 0, 0, 0.72), 0 0 42px rgba(34, 197, 94, 0.22);
+          border-color: rgba(34, 197, 94, 0.7);
+          box-shadow: 0 22px 54px rgba(15, 23, 42, 0.42), 0 0 32px rgba(34, 197, 94, 0.24);
         }
         .dialog.tone-warn {
-          border-color: rgba(251, 191, 36, 0.65);
-          box-shadow: 0 32px 80px rgba(0, 0, 0, 0.72), 0 0 42px rgba(251, 191, 36, 0.2);
+          border-color: rgba(251, 191, 36, 0.7);
+          box-shadow: 0 22px 54px rgba(15, 23, 42, 0.42), 0 0 32px rgba(251, 191, 36, 0.22);
         }
         .dialog.tone-invalid {
-          border-color: rgba(239, 68, 68, 0.75);
-          box-shadow: 0 32px 80px rgba(0, 0, 0, 0.72), 0 0 46px rgba(239, 68, 68, 0.28);
+          border-color: rgba(239, 68, 68, 0.8);
+          box-shadow: 0 22px 54px rgba(15, 23, 42, 0.42), 0 0 36px rgba(239, 68, 68, 0.28);
         }
         .dialog.tone-checking {
-          border-color: rgba(56, 189, 248, 0.55);
-          box-shadow: 0 32px 80px rgba(0, 0, 0, 0.72), 0 0 36px rgba(56, 189, 248, 0.18);
+          border-color: rgba(56, 189, 248, 0.6);
+          box-shadow: 0 22px 54px rgba(15, 23, 42, 0.42), 0 0 30px rgba(56, 189, 248, 0.2);
         }
         .hero {
           display: flex;
