@@ -1,0 +1,923 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Laundry Completion Alerts &amp; Silence — Interactive Home Assistant Preview</title>
+  <style>
+    * { box-sizing: border-box; }
+    :root {
+      --bg: #070a0f;
+      --surface: rgba(255, 255, 255, 0.05);
+      --surface-2: rgba(255, 255, 255, 0.08);
+      --border: rgba(255, 255, 255, 0.1);
+      --text: #e2e8f0;
+      --muted: #94a3b8;
+      --amber: #f59e0b;
+      --amber-bright: #fbbf24;
+      --blue: #38bdf8;
+      --green: #34d399;
+      --red: #f87171;
+    }
+    body {
+      margin: 0;
+      min-height: 100vh;
+      background: radial-gradient(circle at 20% 0%, #131c2e 0%, #070a0f 55%);
+      color: var(--text);
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Inter, sans-serif;
+      padding: 20px;
+    }
+
+    /* Demo toolbar */
+    .demo-bar {
+      max-width: 1180px;
+      margin: 0 auto 18px auto;
+      background: rgba(15, 23, 42, 0.85);
+      border: 1px solid rgba(251, 191, 36, 0.35);
+      border-radius: 16px;
+      padding: 12px 16px;
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      font-size: 13px;
+      backdrop-filter: blur(12px);
+    }
+    .demo-title {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      flex-wrap: wrap;
+    }
+    .demo-title strong { color: var(--amber-bright); }
+    .demo-actions {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 6px;
+    }
+    .view-switch {
+      display: inline-flex;
+      background: rgba(255, 255, 255, 0.06);
+      border: 1px solid rgba(251, 191, 36, 0.4);
+      border-radius: 10px;
+      padding: 2px;
+      gap: 2px;
+    }
+    .view-btn {
+      border: none;
+      background: transparent;
+      color: #cbd5e1;
+      padding: 5px 11px;
+      border-radius: 8px;
+      cursor: pointer;
+      font-size: 12px;
+      font-weight: 700;
+      transition: all 0.15s ease;
+    }
+    .view-btn.active {
+      background: linear-gradient(135deg, #f59e0b, #d97706);
+      color: #0f172a;
+    }
+    .demo-btn {
+      border: 1px solid rgba(255, 255, 255, 0.14);
+      background: rgba(255, 255, 255, 0.06);
+      color: #f1f5f9;
+      padding: 6px 10px;
+      border-radius: 9px;
+      cursor: pointer;
+      font-size: 12px;
+      font-weight: 600;
+      transition: all 0.15s ease;
+    }
+    .demo-btn:hover { background: rgba(245, 158, 11, 0.22); border-color: var(--amber); }
+    .demo-btn.reset:hover { background: rgba(52, 211, 153, 0.2); border-color: var(--green); }
+
+    /* Stage */
+    .stage {
+      max-width: 1180px;
+      margin: 0 auto;
+      display: grid;
+      grid-template-columns: 1.15fr 0.85fr;
+      gap: 20px;
+      align-items: start;
+      transition: all 0.25s ease;
+    }
+    body.mobile-mode .stage {
+      max-width: 414px;
+      grid-template-columns: 1fr;
+    }
+
+    /* Home Assistant Dashboard Frame */
+    .ha-frame {
+      position: relative;
+      background: linear-gradient(160deg, rgba(22, 31, 48, 0.92), rgba(11, 16, 28, 0.96));
+      border: 1px solid var(--border);
+      border-radius: 24px;
+      padding: 20px;
+      min-height: 540px;
+      overflow: hidden;
+      box-shadow: 0 24px 60px rgba(0, 0, 0, 0.45);
+    }
+    body.mobile-mode .ha-frame {
+      border: 4px solid #1e293b;
+      border-radius: 38px;
+      padding: 16px;
+      min-height: 700px;
+    }
+    .phone-notch {
+      display: none;
+      width: 120px;
+      height: 22px;
+      background: #020617;
+      border-radius: 999px;
+      margin: 0 auto 14px auto;
+    }
+    body.mobile-mode .phone-notch { display: block; }
+
+    .ha-header {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      margin-bottom: 16px;
+    }
+    .ha-header h1 {
+      margin: 0;
+      font-size: 18px;
+      font-weight: 700;
+      letter-spacing: -0.01em;
+    }
+    .badges {
+      display: flex;
+      gap: 8px;
+      flex-wrap: wrap;
+    }
+    .person-badge {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      background: rgba(255, 255, 255, 0.08);
+      border: 1px solid rgba(255, 255, 255, 0.12);
+      border-radius: 999px;
+      padding: 4px 10px 4px 6px;
+      font-size: 12px;
+      font-weight: 600;
+    }
+    .avatar {
+      width: 20px;
+      height: 20px;
+      border-radius: 50%;
+      background: linear-gradient(135deg, #38bdf8, #6366f1);
+      display: grid;
+      place-items: center;
+      font-size: 11px;
+      font-weight: 800;
+      color: #fff;
+    }
+    .avatar.cara { background: linear-gradient(135deg, #f472b6, #a855f7); }
+
+    /* Bubble Cards */
+    .cards-stack {
+      display: flex;
+      flex-direction: column;
+      gap: 12px;
+    }
+    .bubble-card {
+      background: rgba(30, 41, 59, 0.78);
+      border: 1px solid rgba(255, 255, 255, 0.08);
+      border-radius: 26px;
+      padding: 12px 16px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      transition: box-shadow 0.25s ease, border-color 0.25s ease;
+    }
+    .bubble-left {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+    }
+    .bubble-icon-circle {
+      width: 38px;
+      height: 38px;
+      border-radius: 50%;
+      background: rgba(255, 255, 255, 0.08);
+      display: grid;
+      place-items: center;
+      font-size: 18px;
+      flex-shrink: 0;
+    }
+    .bubble-title { font-size: 14px; font-weight: 700; }
+    .bubble-sub { font-size: 12px; color: var(--muted); }
+    .bubble-pill-muted {
+      font-size: 12px;
+      color: var(--muted);
+      background: rgba(255, 255, 255, 0.06);
+      padding: 5px 10px;
+      border-radius: 999px;
+      font-weight: 600;
+    }
+
+    /* Washer/Dryer Hero Bubble Card (matches dashboard_home.json styles) */
+    .washer-dryer-card {
+      flex-direction: column;
+      align-items: stretch;
+      padding: 12px 14px;
+      gap: 8px;
+    }
+    .washer-dryer-card.alerting {
+      box-shadow: inset 0 0 0 1.5px rgba(251, 191, 36, 0.9);
+    }
+    .washer-dryer-card.silenced-only {
+      box-shadow: inset 0 0 0 1px rgba(251, 191, 36, 0.45);
+    }
+    .wd-row {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+    }
+    .wd-pill {
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      padding: 6px 10px;
+      border-radius: 18px;
+      font-size: 13px;
+      font-weight: 600;
+      color: var(--text);
+      background: transparent;
+      border: 1px solid transparent;
+      transition: all 0.2s ease;
+    }
+    .wd-pill.right {
+      font-size: 12px;
+      color: var(--muted);
+      white-space: nowrap;
+    }
+    .wd-row.clickable .wd-pill {
+      cursor: pointer;
+    }
+    .wd-row.alerting .wd-pill {
+      background: rgba(245, 158, 11, 0.28);
+      border: 1.5px solid rgba(251, 191, 36, 0.95);
+      color: #fef3c7;
+      animation: laundry-pulse 1.8s ease-in-out infinite;
+    }
+    .wd-row.alerting .wd-pill:hover {
+      background: rgba(245, 158, 11, 0.4);
+      transform: translateY(-1px);
+    }
+    .wd-row.silenced .wd-pill {
+      background: rgba(245, 158, 11, 0.14);
+      border: 1px solid rgba(251, 191, 36, 0.45);
+      color: #fde68a;
+    }
+    .wd-row.silenced .wd-pill:hover {
+      background: rgba(245, 158, 11, 0.24);
+    }
+    @keyframes laundry-pulse {
+      0%, 100% { box-shadow: 0 0 0 0 rgba(251, 191, 36, 0.55); }
+      50% { box-shadow: 0 0 0 6px rgba(251, 191, 36, 0); }
+    }
+
+    /* Bubble Card Pop-up Overlay */
+    .popup-backdrop {
+      position: absolute;
+      inset: 0;
+      background: rgba(2, 6, 23, 0.68);
+      backdrop-filter: blur(6px);
+      display: none;
+      align-items: flex-end;
+      justify-content: center;
+      padding: 16px;
+      z-index: 20;
+    }
+    .popup-backdrop.open { display: flex; }
+    .popup-sheet {
+      width: 100%;
+      max-width: 480px;
+      background: #161f30;
+      border: 1px solid rgba(255, 255, 255, 0.14);
+      border-radius: 26px;
+      padding: 18px;
+      box-shadow: 0 24px 60px rgba(0, 0, 0, 0.65);
+      animation: slide-up 0.2s ease-out;
+    }
+    @keyframes slide-up {
+      from { transform: translateY(20px); opacity: 0; }
+      to { transform: translateY(0); opacity: 1; }
+    }
+    .popup-header {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      margin-bottom: 14px;
+    }
+    .popup-header-left {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+    }
+    .popup-header h2 {
+      margin: 0;
+      font-size: 16px;
+      font-weight: 700;
+    }
+    .popup-close {
+      width: 32px;
+      height: 32px;
+      border-radius: 50%;
+      border: none;
+      background: rgba(255, 255, 255, 0.1);
+      color: var(--text);
+      font-size: 16px;
+      cursor: pointer;
+    }
+    .popup-close:hover { background: rgba(255, 255, 255, 0.18); }
+
+    .ha-alert {
+      border-radius: 14px;
+      padding: 12px 14px;
+      margin-bottom: 12px;
+      font-size: 13px;
+      line-height: 1.45;
+      border-left: 4px solid;
+    }
+    .ha-alert.warning {
+      background: rgba(245, 158, 11, 0.14);
+      border-color: var(--amber-bright);
+      color: #fef3c7;
+    }
+    .ha-alert.info {
+      background: rgba(56, 189, 248, 0.14);
+      border-color: var(--blue);
+      color: #e0f2fe;
+    }
+    .ha-alert.success {
+      background: rgba(52, 211, 153, 0.14);
+      border-color: var(--green);
+      color: #d1fae5;
+    }
+    .ha-alert-title {
+      font-weight: 700;
+      margin-bottom: 4px;
+      font-size: 14px;
+    }
+
+    .popup-btn {
+      width: 100%;
+      border-radius: 20px;
+      padding: 13px 16px;
+      font-size: 14px;
+      font-weight: 700;
+      cursor: pointer;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      gap: 8px;
+      margin-top: 8px;
+      transition: all 0.15s ease;
+    }
+    .popup-btn.primary {
+      background: rgba(245, 158, 11, 0.30);
+      border: 1.5px solid rgba(251, 191, 36, 0.95);
+      color: #fef3c7;
+    }
+    .popup-btn.primary:hover { background: rgba(245, 158, 11, 0.45); }
+    .popup-btn.secondary {
+      background: rgba(255, 255, 255, 0.08);
+      border: 1px solid rgba(255, 255, 255, 0.12);
+      color: var(--text);
+    }
+    .popup-btn.secondary:hover { background: rgba(255, 255, 255, 0.14); }
+
+    /* Companion panel (Phones + Google Assistant + Entity States) */
+    .side-col {
+      display: flex;
+      flex-direction: column;
+      gap: 14px;
+    }
+    .panel {
+      background: rgba(15, 23, 42, 0.85);
+      border: 1px solid var(--border);
+      border-radius: 20px;
+      padding: 16px;
+    }
+    .panel h3 {
+      margin: 0 0 10px 0;
+      font-size: 13px;
+      text-transform: uppercase;
+      letter-spacing: 0.06em;
+      color: var(--muted);
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+    }
+    .phone-block {
+      background: rgba(255, 255, 255, 0.04);
+      border: 1px solid rgba(255, 255, 255, 0.08);
+      border-radius: 14px;
+      padding: 10px 12px;
+      margin-bottom: 10px;
+    }
+    .phone-block:last-child { margin-bottom: 0; }
+    .phone-label {
+      font-size: 11px;
+      font-weight: 700;
+      color: #93c5fd;
+      margin-bottom: 8px;
+      display: flex;
+      justify-content: space-between;
+    }
+    .notif-card {
+      background: rgba(30, 41, 59, 0.92);
+      border: 1px solid rgba(251, 191, 36, 0.45);
+      border-radius: 12px;
+      padding: 10px 12px;
+      margin-bottom: 8px;
+    }
+    .notif-card.silenced {
+      border-color: rgba(56, 189, 248, 0.45);
+    }
+    .notif-card:last-child { margin-bottom: 0; }
+    .notif-top {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      font-size: 11px;
+      color: var(--muted);
+      margin-bottom: 4px;
+    }
+    .notif-title { font-size: 13px; font-weight: 700; margin-bottom: 3px; }
+    .notif-msg { font-size: 12px; color: #cbd5e1; line-height: 1.35; }
+    .notif-action {
+      margin-top: 8px;
+      border: 1px solid rgba(251, 191, 36, 0.7);
+      background: rgba(245, 158, 11, 0.22);
+      color: #fef3c7;
+      border-radius: 8px;
+      padding: 5px 10px;
+      font-size: 12px;
+      font-weight: 700;
+      cursor: pointer;
+    }
+    .notif-action:hover { background: rgba(245, 158, 11, 0.38); }
+    .empty-note {
+      font-size: 12px;
+      color: var(--muted);
+      font-style: italic;
+      padding: 4px 0;
+    }
+
+    /* Speaker / Audit feed */
+    .log-list {
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+      max-height: 170px;
+      overflow-y: auto;
+      font-size: 12px;
+    }
+    .log-item {
+      background: rgba(255, 255, 255, 0.04);
+      border-left: 3px solid var(--amber);
+      padding: 6px 9px;
+      border-radius: 6px;
+      line-height: 1.35;
+    }
+    .log-item.silenced { border-color: var(--blue); }
+    .log-item.reset { border-color: var(--green); }
+    .log-time { color: var(--muted); font-family: ui-monospace, monospace; font-size: 11px; margin-right: 6px; }
+
+    /* Entity state pills */
+    .state-grid {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 6px;
+      font-size: 11px;
+      font-family: ui-monospace, monospace;
+    }
+    .state-pill {
+      background: rgba(255, 255, 255, 0.04);
+      border: 1px solid rgba(255, 255, 255, 0.08);
+      border-radius: 8px;
+      padding: 6px 8px;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 6px;
+    }
+    .val-on { color: var(--amber-bright); font-weight: 700; }
+    .val-off { color: var(--muted); }
+    .val-active { color: var(--blue); font-weight: 700; }
+
+    .hint-bar {
+      margin-top: 14px;
+      font-size: 12px;
+      color: var(--muted);
+      background: rgba(255, 255, 255, 0.04);
+      border-radius: 12px;
+      padding: 9px 12px;
+      line-height: 1.4;
+    }
+    .hint-bar strong { color: var(--amber-bright); }
+  </style>
+</head>
+<body>
+  <div class="demo-bar">
+    <div class="demo-title">
+      <span>🧺</span>
+      <strong>Laundry Alert &amp; Silence Interactive Preview</strong>
+      <span style="color:#94a3b8;">Click Washer or Dryer on the Home UI or tap Silence on either phone</span>
+    </div>
+    <div class="demo-actions">
+      <div class="view-switch">
+        <button class="view-btn active" id="btnDesktop" onclick="setView('desktop')">Desktop</button>
+        <button class="view-btn" id="btnMobile" onclick="setView('mobile')">Mobile</button>
+      </div>
+      <button class="demo-btn" onclick="triggerComplete('washer')">Washer Done</button>
+      <button class="demo-btn" onclick="triggerComplete('dryer')">Dryer Done</button>
+      <button class="demo-btn" onclick="simulateReminder()">+10m Reminder</button>
+      <button class="demo-btn reset" onclick="triggerReset('Garage door opened (cover.garagedoor_door)')">Open Garage Door</button>
+      <button class="demo-btn reset" onclick="triggerReset('Garage motion (binary_sensor.garagedoor_motion)')">Garage Motion</button>
+      <button class="demo-btn reset" onclick="triggerTimeout()">60m Timeout</button>
+    </div>
+  </div>
+
+  <div class="stage">
+    <!-- Left: Home Assistant Home View -->
+    <div class="ha-frame">
+      <div class="phone-notch"></div>
+      <div class="ha-header">
+        <h1>Home</h1>
+        <div class="badges">
+          <div class="person-badge"><span class="avatar">D</span> Drew · Home</div>
+          <div class="person-badge"><span class="avatar cara">C</span> Cara · Home</div>
+        </div>
+      </div>
+
+      <div class="cards-stack">
+        <!-- Arnold Vacuum Card -->
+        <div class="bubble-card">
+          <div class="bubble-left">
+            <div class="bubble-icon-circle">🤖</div>
+            <div>
+              <div class="bubble-title">Arnold</div>
+              <div class="bubble-sub">Docked · 3h ago</div>
+            </div>
+          </div>
+          <div class="bubble-pill-muted">🔋 100%</div>
+        </div>
+
+        <!-- Washer / Dryer Hero Bubble Card -->
+        <div class="bubble-card washer-dryer-card" id="wdCard">
+          <div class="wd-row" id="washerRow" onclick="openPopup('washer')">
+            <div class="wd-pill" id="washerLeft"></div>
+            <div class="wd-pill right" id="washerRight"></div>
+          </div>
+          <div class="wd-row" id="dryerRow" onclick="openPopup('dryer')">
+            <div class="wd-pill" id="dryerLeft"></div>
+            <div class="wd-pill right" id="dryerRight"></div>
+          </div>
+        </div>
+
+        <!-- Thermostat Card -->
+        <div class="bubble-card">
+          <div class="bubble-left">
+            <div class="bubble-icon-circle">🌡️</div>
+            <div>
+              <div class="bubble-title">Hayward House</div>
+              <div class="bubble-sub">Heat/Cool · Idle</div>
+            </div>
+          </div>
+          <div class="bubble-pill-muted">68°F</div>
+        </div>
+      </div>
+
+      <div class="hint-bar">
+        <strong>Try it:</strong> Click the glowing <strong>Washer</strong> row above to open <code>#washerAlert</code> and silence only the audible alarm. Then click <strong>+10m Reminder</strong> to see spoken reminders stop while the Complete status &amp; phone notifications persist until <strong>Open Garage Door</strong>, <strong>Garage Motion</strong>, or <strong>60m Timeout</strong>.
+      </div>
+
+      <!-- Bubble Card Pop-up Overlay (#washerAlert / #dryerAlert) -->
+      <div class="popup-backdrop" id="popupBackdrop" onclick="backdropClick(event)">
+        <div class="popup-sheet" onclick="event.stopPropagation()">
+          <div class="popup-header">
+            <div class="popup-header-left">
+              <div class="bubble-icon-circle" id="popupIcon">🧺</div>
+              <div>
+                <h2 id="popupTitle">Washer Complete</h2>
+                <div class="bubble-sub" id="popupSub">Just now</div>
+              </div>
+            </div>
+            <button class="popup-close" onclick="closePopup()" title="Close">✕</button>
+          </div>
+          <div id="popupBody"></div>
+        </div>
+      </div>
+    </div>
+
+    <!-- Right: Synced Phones + Audible Alarm Log + Entity States -->
+    <div class="side-col">
+      <div class="panel">
+        <h3>
+          <span>Persistent Phone Notifications</span>
+          <span style="font-size:11px; color:#38bdf8;">Android + iOS Synced</span>
+        </h3>
+        <div class="phone-block">
+          <div class="phone-label">
+            <span>📱 Drew — Pixel 10 Pro XL</span>
+            <span style="color:#94a3b8;">notify.mobile_app_pixel_10_pro_xl</span>
+          </div>
+          <div id="drewNotifs"></div>
+        </div>
+        <div class="phone-block">
+          <div class="phone-label">
+            <span>📱 Cara — iPhone</span>
+            <span style="color:#94a3b8;">notify.mobile_app_iphone</span>
+          </div>
+          <div id="caraNotifs"></div>
+        </div>
+      </div>
+
+      <div class="panel">
+        <h3>
+          <span>Google Assistant Audible Alarm &amp; Events</span>
+          <span style="font-size:11px; color:#fbbf24;">notify.google_assistant_sdk</span>
+        </h3>
+        <div class="log-list" id="eventLog"></div>
+      </div>
+
+      <div class="panel">
+        <h3><span>Live Home Assistant Entities</span></h3>
+        <div class="state-grid" id="entityGrid"></div>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    const nowSec = () => Math.floor(Date.now() / 1000);
+    const fmtClock = (ts) => new Date(ts * 1000).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
+    const fmtElapsed = (ts) => {
+      const diff = Math.max(0, nowSec() - ts);
+      const m = String(Math.floor(diff / 60)).padStart(2, '0');
+      const s = String(diff % 60).padStart(2, '0');
+      return `${m}:${s}`;
+    };
+
+    const state = {
+      washer: {
+        machine: 'stop',
+        complete: true,
+        silenced: false,
+        completedAt: nowSec() - 258,
+        reminders: 1,
+        timerActive: true,
+      },
+      dryer: {
+        machine: 'stop',
+        complete: true,
+        silenced: true,
+        completedAt: nowSec() - 915,
+        reminders: 1,
+        timerActive: true,
+      },
+      openModal: null,
+      logs: [],
+    };
+
+    function addLog(text, kind = '') {
+      const t = new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' });
+      state.logs.unshift({ t, text, kind });
+      if (state.logs.length > 25) state.logs.pop();
+    }
+
+    function setView(mode) {
+      document.body.classList.toggle('mobile-mode', mode === 'mobile');
+      document.getElementById('btnDesktop').classList.toggle('active', mode !== 'mobile');
+      document.getElementById('btnMobile').classList.toggle('active', mode === 'mobile');
+    }
+
+    function triggerComplete(app) {
+      const label = app === 'washer' ? 'Washer' : 'Dryer';
+      const a = state[app];
+      a.machine = 'stop';
+      a.complete = true;
+      a.silenced = false;
+      a.completedAt = nowSec();
+      a.reminders = 1;
+      a.timerActive = true;
+      addLog(`🔊 ${label} Cycle Complete. Go get the laundry you lazy bum! (1/6)`);
+      addLog(`📲 Sent persistent notifications to Drew & Cara (tag: laundry_${app})`, 'silenced');
+      render();
+    }
+
+    function silenceAlarm(app, source) {
+      const label = app === 'washer' ? 'Washer' : 'Dryer';
+      const a = state[app];
+      if (!a.complete || a.silenced) return;
+      a.silenced = true;
+      addLog(`🔕 ${label} audible alarm silenced via ${source} — UI & phone alerts stay active`, 'silenced');
+      render();
+    }
+
+    function simulateReminder() {
+      let spoke = false;
+      for (const app of ['washer', 'dryer']) {
+        const label = app === 'washer' ? 'Washer' : 'Dryer';
+        const a = state[app];
+        if (!a.complete) continue;
+        if (a.silenced) {
+          addLog(`⏭️ Skipped +10m ${label} spoken reminder (audible alarm is silenced)`, 'silenced');
+        } else if (a.reminders < 6) {
+          a.reminders += 1;
+          spoke = true;
+          addLog(`🔊 ${label} Cycle Complete. Go get the laundry you lazy bum! (${a.reminders}/6)`);
+        }
+      }
+      if (!spoke && !state.washer.complete && !state.dryer.complete) {
+        addLog('No active completed loads.', 'reset');
+      }
+      render();
+    }
+
+    function triggerReset(reason) {
+      let any = false;
+      for (const app of ['washer', 'dryer']) {
+        const a = state[app];
+        if (a.complete || a.silenced) {
+          a.complete = false;
+          a.silenced = false;
+          a.timerActive = false;
+          a.reminders = 0;
+          any = true;
+        }
+      }
+      if (any) {
+        addLog(`✅ Reset complete & silence flags + cleared phone notifications (${reason})`, 'reset');
+      } else {
+        addLog(`ℹ️ ${reason} — no active laundry alerts to reset`, 'reset');
+      }
+      render();
+    }
+
+    function triggerTimeout() {
+      triggerReset('60-minute timer.finished');
+    }
+
+    function openPopup(app) {
+      if (!state[app].complete) return;
+      state.openModal = app;
+      render();
+    }
+
+    function closePopup() {
+      state.openModal = null;
+      render();
+    }
+
+    function backdropClick(e) {
+      if (e.target.id === 'popupBackdrop') closePopup();
+    }
+
+    function renderRow(app) {
+      const label = app === 'washer' ? 'Washer' : 'Dryer';
+      const icon = app === 'washer' ? '🧺' : '🌀';
+      const a = state[app];
+      const row = document.getElementById(`${app}Row`);
+      const left = document.getElementById(`${app}Left`);
+      const right = document.getElementById(`${app}Right`);
+
+      row.className = 'wd-row' + (a.complete ? (a.silenced ? ' clickable silenced' : ' clickable alerting') : '');
+      if (a.complete && !a.silenced) {
+        left.innerHTML = `<span>${icon}</span><span>${label} · COMPLETE — Tap to silence</span>`;
+        right.innerHTML = `<span>🔔</span><span>${fmtElapsed(a.completedAt)}</span>`;
+      } else if (a.complete && a.silenced) {
+        left.innerHTML = `<span>${icon}</span><span>${label} · Complete (Silenced)</span>`;
+        right.innerHTML = `<span>🔕</span><span>${fmtElapsed(a.completedAt)}</span>`;
+      } else {
+        left.innerHTML = `<span>${icon}</span><span>${label} Status · Stopped</span>`;
+        right.innerHTML = `<span>🕒</span><span>—</span>`;
+      }
+    }
+
+    function renderPhoneNotifs(containerId, deviceName) {
+      const el = document.getElementById(containerId);
+      const items = [];
+      for (const app of ['washer', 'dryer']) {
+        const label = app === 'washer' ? 'Washer' : 'Dryer';
+        const a = state[app];
+        if (!a.complete) continue;
+        const title = `${label} Complete${a.silenced ? ' (Silenced)' : '!'}`;
+        const msg = a.silenced
+          ? `${label} finished at ${fmtClock(a.completedAt)}. Audible alarm silenced for this load — waiting to be unloaded.`
+          : `${label} finished at ${fmtClock(a.completedAt)}. Tap Silence Alarm to stop the audible reminders for this load.`;
+        items.push(`
+          <div class="notif-card ${a.silenced ? 'silenced' : ''}">
+            <div class="notif-top">
+              <span>Home Assistant · Persistent</span>
+              <span>⏱ ${fmtElapsed(a.completedAt)}</span>
+            </div>
+            <div class="notif-title">${a.silenced ? '🔕' : '🔔'} ${title}</div>
+            <div class="notif-msg">${msg}</div>
+            ${a.silenced ? '' : `<button class="notif-action" onclick="silenceAlarm('${app}', '${deviceName} notification')">Silence Alarm</button>`}
+          </div>
+        `);
+      }
+      el.innerHTML = items.length ? items.join('') : '<div class="empty-note">No active laundry notifications</div>';
+    }
+
+    function renderPopup() {
+      const bd = document.getElementById('popupBackdrop');
+      if (!state.openModal) {
+        bd.classList.remove('open');
+        return;
+      }
+      const app = state.openModal;
+      const label = app === 'washer' ? 'Washer' : 'Dryer';
+      const a = state[app];
+      bd.classList.add('open');
+      document.getElementById('popupIcon').textContent = app === 'washer' ? '🧺' : '🌀';
+      document.getElementById('popupTitle').textContent = `${label} Complete`;
+      document.getElementById('popupSub').textContent = a.complete ? `Completed at ${fmtClock(a.completedAt)}` : 'Idle';
+
+      const body = document.getElementById('popupBody');
+      if (a.complete && !a.silenced) {
+        body.innerHTML = `
+          <div class="ha-alert warning">
+            <div class="ha-alert-title">${label} Cycle Complete</div>
+            Would you like to silence the audible alarm for this ${label.toLowerCase()} load?
+            Silencing only stops the spoken reminders — the complete status and phone notifications stay active
+            until the garage door opens, garage motion triggers, or the 60-minute timer expires.
+          </div>
+          <button class="popup-btn primary" onclick="silenceAlarm('${app}', 'Home UI popup')">🔕 Silence ${label} Alarm</button>
+          <button class="popup-btn secondary" onclick="closePopup()">✕ Keep Alarm On (Close)</button>
+        `;
+      } else if (a.complete && a.silenced) {
+        body.innerHTML = `
+          <div class="ha-alert info">
+            <div class="ha-alert-title">${label} Alarm Silenced</div>
+            The audible alarm for this ${label.toLowerCase()} load is silenced.
+            The complete indicator and phone notifications remain active until the garage door opens,
+            garage motion triggers, or the 60-minute timer expires.
+          </div>
+          <button class="popup-btn secondary" onclick="closePopup()">✕ Close</button>
+        `;
+      } else {
+        body.innerHTML = `
+          <div class="ha-alert success">
+            <div class="ha-alert-title">No Active ${label} Alert</div>
+            The ${label.toLowerCase()} does not currently have an active completion alert.
+          </div>
+          <button class="popup-btn secondary" onclick="closePopup()">✕ Close</button>
+        `;
+      }
+    }
+
+    function renderEntities() {
+      const pairs = [
+        ['washer_complete', state.washer.complete ? 'on' : 'off'],
+        ['washer_alarm_silenced', state.washer.silenced ? 'on' : 'off'],
+        ['dryer_complete', state.dryer.complete ? 'on' : 'off'],
+        ['dryer_alarm_silenced', state.dryer.silenced ? 'on' : 'off'],
+        ['washer_timeout', state.washer.timerActive ? 'active' : 'idle'],
+        ['dryer_timeout', state.dryer.timerActive ? 'active' : 'idle'],
+      ];
+      document.getElementById('entityGrid').innerHTML = pairs.map(([k, v]) => {
+        const cls = v === 'on' ? 'val-on' : (v === 'active' ? 'val-active' : 'val-off');
+        return `<div class="state-pill"><span>${k}</span><span class="${cls}">${v}</span></div>`;
+      }).join('');
+    }
+
+    function render() {
+      const wdCard = document.getElementById('wdCard');
+      const anyAlert = (state.washer.complete && !state.washer.silenced) || (state.dryer.complete && !state.dryer.silenced);
+      const anyComp = state.washer.complete || state.dryer.complete;
+      wdCard.className = 'bubble-card washer-dryer-card' + (anyAlert ? ' alerting' : (anyComp ? ' silenced-only' : ''));
+
+      renderRow('washer');
+      renderRow('dryer');
+      renderPhoneNotifs('drewNotifs', "Drew's Pixel");
+      renderPhoneNotifs('caraNotifs', "Cara's iPhone");
+      renderPopup();
+      renderEntities();
+
+      document.getElementById('eventLog').innerHTML = state.logs
+        .map((l) => `<div class="log-item ${l.kind}"><span class="log-time">${l.t}</span>${l.text}</div>`)
+        .join('');
+    }
+
+    // Seed realistic initial state (Washer alerting + Dryer already silenced)
+    addLog('🔕 Dryer audible alarm silenced via Cara\'s iPhone notification — UI & phone alerts stay active', 'silenced');
+    addLog('🔊 Washer Cycle Complete. Go get the laundry you lazy bum! (1/6)');
+
+    if (new URLSearchParams(location.search).get('view') === 'mobile' || location.hash === '#mobile') {
+      setView('mobile');
+    }
+    render();
+    setInterval(render, 1000);
+  </script>
+</body>
+</html>

@@ -1,0 +1,558 @@
+# =============================================================================
+# Laundry (Washer & Dryer) Completion Alerts & Silence Package
+# Install path: /config/packages/laundry.yaml
+#
+# Behavior:
+# - Tracks Washer and Dryer completion & audible-alarm silence independently.
+# - On cycle complete (run -> stop for 5s):
+#     * Marks the appliance complete, resets silence, starts a 60m timeout timer.
+#     * Sends persistent actionable notifications to Drew's and Cara's phones
+#       (plus an HA persistent notification) with a "Silence Alarm" action.
+#     * Repeats the audible Google Assistant reminder every 10m (up to 6 times).
+# - Silencing (via Home UI popup or phone notification action):
+#     * Stops ONLY the audible Google Assistant alarm for the current load.
+#     * Keeps the Home UI complete indicator and persistent phone notifications
+#       active (updated to "Silenced") until the load is cleared.
+# - Resetting complete & silence state:
+#     * Automatically resets when the garage door opens (cover.garagedoor_door),
+#       garage motion triggers (binary_sensor.garagedoor_motion), the 60m timer
+#       expires, or the appliance starts a new cycle (to: run).
+# =============================================================================
+
+input_boolean:
+  washer_complete:
+    name: "Washer Complete"
+    icon: mdi:washing-machine-alert
+
+  washer_alarm_silenced:
+    name: "Washer Alarm Silenced"
+    icon: mdi:bell-off
+
+  dryer_complete:
+    name: "Dryer Complete"
+    icon: mdi:tumble-dryer-alert
+
+  dryer_alarm_silenced:
+    name: "Dryer Alarm Silenced"
+    icon: mdi:bell-off
+
+input_datetime:
+  washer_completed_at:
+    name: "Washer Completed At"
+    has_date: true
+    has_time: true
+    icon: mdi:clock-check-outline
+
+  dryer_completed_at:
+    name: "Dryer Completed At"
+    has_date: true
+    has_time: true
+    icon: mdi:clock-check-outline
+
+timer:
+  washer_complete_timeout:
+    name: "Washer Complete Timeout"
+    duration: "01:00:00"
+    restore: true
+    icon: mdi:timer-outline
+
+  dryer_complete_timeout:
+    name: "Dryer Complete Timeout"
+    duration: "01:00:00"
+    restore: true
+    icon: mdi:timer-outline
+
+script:
+  laundry_send_phone_notifications:
+    alias: "Laundry - Send or Update Persistent Notifications"
+    description: "Posts or updates persistent notifications on Drew's and Cara's phones and HA."
+    icon: mdi:bell-alert-outline
+    mode: parallel
+    max: 4
+    fields:
+      appliance:
+        description: "Appliance identifier ('washer' or 'dryer')"
+        required: true
+        selector:
+          select:
+            options:
+              - washer
+              - dryer
+    sequence:
+      - variables:
+          label: "{{ 'Washer' if appliance == 'washer' else 'Dryer' }}"
+          is_silenced: "{{ is_state('input_boolean.' ~ appliance ~ '_alarm_silenced', 'on') }}"
+          tag: "laundry_{{ appliance }}"
+          ha_notification_id: "laundry_{{ appliance }}_complete"
+          action_id: "SILENCE_{{ appliance | upper }}"
+          completed_ts: >-
+            {{ as_timestamp(states('input_datetime.' ~ appliance ~ '_completed_at'), now().timestamp()) | round(0) | int }}
+          completed_time: "{{ completed_ts | timestamp_custom('%I:%M %p') }}"
+          title: "{{ label }} Complete{{ ' (Silenced)' if is_silenced else '!' }}"
+          message: >-
+            {% if is_silenced %}
+              {{ label }} finished at {{ completed_time }}. Audible alarm silenced for this load — waiting to be unloaded.
+            {% else %}
+              {{ label }} finished at {{ completed_time }}. Tap Silence Alarm to stop the audible reminders for this load.
+            {% endif %}
+      - if:
+          - condition: template
+            value_template: "{{ is_silenced }}"
+        then:
+          - alias: "Update Both Phones (Silenced)"
+            parallel:
+              - action: notify.mobile_app_pixel_10_pro_xl
+                data:
+                  title: "{{ title }}"
+                  message: "{{ message }}"
+                  data:
+                    persistent: true
+                    sticky: true
+                    alert_once: true
+                    tag: "{{ tag }}"
+                    group: laundry
+                    chronometer: true
+                    when: "{{ completed_ts }}"
+                    notification_icon: mdi:bell-off
+              - action: notify.mobile_app_iphone
+                data:
+                  title: "{{ title }}"
+                  message: "{{ message }}"
+                  data:
+                    persistent: true
+                    sticky: true
+                    tag: "{{ tag }}"
+                    group: laundry
+                    chronometer: true
+                    when: "{{ completed_ts }}"
+                    push:
+                      sound: none
+        else:
+          - alias: "Notify Both Phones with Silence Action"
+            parallel:
+              - action: notify.mobile_app_pixel_10_pro_xl
+                data:
+                  title: "{{ title }}"
+                  message: "{{ message }}"
+                  data:
+                    persistent: true
+                    sticky: true
+                    tag: "{{ tag }}"
+                    group: laundry
+                    chronometer: true
+                    when: "{{ completed_ts }}"
+                    notification_icon: "{{ 'mdi:washing-machine-alert' if appliance == 'washer' else 'mdi:tumble-dryer-alert' }}"
+                    actions:
+                      - action: "{{ action_id }}"
+                        title: "Silence Alarm"
+              - action: notify.mobile_app_iphone
+                data:
+                  title: "{{ title }}"
+                  message: "{{ message }}"
+                  data:
+                    persistent: true
+                    sticky: true
+                    tag: "{{ tag }}"
+                    group: laundry
+                    chronometer: true
+                    when: "{{ completed_ts }}"
+                    actions:
+                      - action: "{{ action_id }}"
+                        title: "Silence Alarm"
+      - action: persistent_notification.create
+        data:
+          notification_id: "{{ ha_notification_id }}"
+          title: "{{ title }}"
+          message: "{{ message }}"
+
+  laundry_clear_notifications:
+    alias: "Laundry - Clear Persistent Notifications"
+    description: "Clears persistent notifications from Drew's and Cara's phones and HA."
+    icon: mdi:bell-remove-outline
+    mode: parallel
+    max: 4
+    fields:
+      appliance:
+        description: "Appliance identifier ('washer' or 'dryer')"
+        required: true
+        selector:
+          select:
+            options:
+              - washer
+              - dryer
+    sequence:
+      - variables:
+          tag: "laundry_{{ appliance }}"
+          ha_notification_id: "laundry_{{ appliance }}_complete"
+      - parallel:
+          - action: notify.mobile_app_pixel_10_pro_xl
+            data:
+              message: clear_notification
+              data:
+                tag: "{{ tag }}"
+          - action: notify.mobile_app_iphone
+            data:
+              message: clear_notification
+              data:
+                tag: "{{ tag }}"
+          - action: persistent_notification.dismiss
+            data:
+              notification_id: "{{ ha_notification_id }}"
+
+  laundry_silence_alarm:
+    alias: "Laundry - Silence Audible Alarm for Current Load"
+    description: "Silences only the audible alarm for an active completed load."
+    icon: mdi:bell-off
+    mode: queued
+    max: 4
+    fields:
+      appliance:
+        description: "Appliance identifier ('washer' or 'dryer')"
+        required: true
+        selector:
+          select:
+            options:
+              - washer
+              - dryer
+    sequence:
+      - condition: template
+        value_template: "{{ is_state('input_boolean.' ~ appliance ~ '_complete', 'on') }}"
+      - condition: template
+        value_template: "{{ is_state('input_boolean.' ~ appliance ~ '_alarm_silenced', 'off') }}"
+      - action: input_boolean.turn_on
+        target:
+          entity_id: "input_boolean.{{ appliance }}_alarm_silenced"
+      - action: script.laundry_send_phone_notifications
+        data:
+          appliance: "{{ appliance }}"
+
+  silence_washer_alarm:
+    alias: "Laundry - Silence Washer Alarm"
+    description: "Silences only the audible washer alarm for the current completed load."
+    icon: mdi:bell-off
+    mode: single
+    sequence:
+      - action: script.laundry_silence_alarm
+        data:
+          appliance: washer
+
+  silence_dryer_alarm:
+    alias: "Laundry - Silence Dryer Alarm"
+    description: "Silences only the audible dryer alarm for the current completed load."
+    icon: mdi:bell-off
+    mode: single
+    sequence:
+      - action: script.laundry_silence_alarm
+        data:
+          appliance: dryer
+
+  laundry_reset_appliance:
+    alias: "Laundry - Reset Complete and Silence State"
+    description: "Resets complete/silence flags, cancels the timeout timer, and clears notifications."
+    icon: mdi:restore
+    mode: parallel
+    max: 2
+    fields:
+      appliance:
+        description: "Appliance identifier ('washer' or 'dryer')"
+        required: true
+        selector:
+          select:
+            options:
+              - washer
+              - dryer
+    sequence:
+      - action: input_boolean.turn_off
+        target:
+          entity_id:
+            - "input_boolean.{{ appliance }}_complete"
+            - "input_boolean.{{ appliance }}_alarm_silenced"
+      - action: timer.cancel
+        target:
+          entity_id: "timer.{{ appliance }}_complete_timeout"
+      - action: script.laundry_clear_notifications
+        data:
+          appliance: "{{ appliance }}"
+
+automation:
+  - id: laundry_washer_complete
+    alias: "Laundry: Washer Complete"
+    description: "Notify phones and announce washer completion every 10m (up to 60m) until silenced or cleared."
+    triggers:
+      - trigger: state
+        entity_id: sensor.washer_machine_state
+        from: "run"
+        to: "stop"
+        for:
+          seconds: 5
+    conditions: []
+    actions:
+      - action: input_boolean.turn_on
+        target:
+          entity_id: input_boolean.washer_complete
+      - action: input_boolean.turn_off
+        target:
+          entity_id: input_boolean.washer_alarm_silenced
+      - action: input_datetime.set_datetime
+        target:
+          entity_id: input_datetime.washer_completed_at
+        data:
+          timestamp: "{{ now().timestamp() | round(0) | int }}"
+      - action: timer.start
+        target:
+          entity_id: timer.washer_complete_timeout
+        data:
+          duration: "01:00:00"
+      - action: script.laundry_send_phone_notifications
+        data:
+          appliance: washer
+      - repeat:
+          sequence:
+            - if:
+                - condition: state
+                  entity_id: input_boolean.washer_complete
+                  state: "on"
+                - condition: state
+                  entity_id: input_boolean.washer_alarm_silenced
+                  state: "off"
+              then:
+                - action: notify.google_assistant_sdk
+                  data:
+                    message: "Washer Cycle Complete. Go get the laundry you lazy bum!"
+            - wait_for_trigger:
+                - trigger: state
+                  entity_id: input_boolean.washer_alarm_silenced
+                  to: "on"
+                - trigger: state
+                  entity_id: input_boolean.washer_complete
+                  to: "off"
+              timeout:
+                minutes: 10
+          until:
+            - condition: or
+              conditions:
+                - condition: state
+                  entity_id: input_boolean.washer_alarm_silenced
+                  state: "on"
+                - condition: state
+                  entity_id: input_boolean.washer_complete
+                  state: "off"
+                - condition: template
+                  value_template: "{{ repeat.index >= 6 }}"
+    mode: restart
+
+  - id: laundry_dryer_complete
+    alias: "Laundry: Dryer Complete"
+    description: "Notify phones and announce dryer completion every 10m (up to 60m) until silenced or cleared."
+    triggers:
+      - trigger: state
+        entity_id: sensor.dryer_machine_state
+        from: "run"
+        to: "stop"
+        for:
+          seconds: 5
+    conditions: []
+    actions:
+      - action: input_boolean.turn_on
+        target:
+          entity_id: input_boolean.dryer_complete
+      - action: input_boolean.turn_off
+        target:
+          entity_id: input_boolean.dryer_alarm_silenced
+      - action: input_datetime.set_datetime
+        target:
+          entity_id: input_datetime.dryer_completed_at
+        data:
+          timestamp: "{{ now().timestamp() | round(0) | int }}"
+      - action: timer.start
+        target:
+          entity_id: timer.dryer_complete_timeout
+        data:
+          duration: "01:00:00"
+      - action: script.laundry_send_phone_notifications
+        data:
+          appliance: dryer
+      - repeat:
+          sequence:
+            - if:
+                - condition: state
+                  entity_id: input_boolean.dryer_complete
+                  state: "on"
+                - condition: state
+                  entity_id: input_boolean.dryer_alarm_silenced
+                  state: "off"
+              then:
+                - action: notify.google_assistant_sdk
+                  data:
+                    message: "Dryer Cycle Complete. Go get the laundry you lazy bum!"
+            - wait_for_trigger:
+                - trigger: state
+                  entity_id: input_boolean.dryer_alarm_silenced
+                  to: "on"
+                - trigger: state
+                  entity_id: input_boolean.dryer_complete
+                  to: "off"
+              timeout:
+                minutes: 10
+          until:
+            - condition: or
+              conditions:
+                - condition: state
+                  entity_id: input_boolean.dryer_alarm_silenced
+                  state: "on"
+                - condition: state
+                  entity_id: input_boolean.dryer_complete
+                  state: "off"
+                - condition: template
+                  value_template: "{{ repeat.index >= 6 }}"
+    mode: restart
+
+  - id: laundry_phone_silence_action
+    alias: "Laundry: Silence Alarm from Phone Notification"
+    description: "Handles Silence Alarm taps from Drew's (Android) and Cara's (iOS) persistent notifications."
+    triggers:
+      - trigger: event
+        event_type: mobile_app_notification_action
+        event_data:
+          action: SILENCE_WASHER
+        id: washer
+      - trigger: event
+        event_type: mobile_app_notification_action
+        event_data:
+          tag: laundry_washer
+          action_1_key: SILENCE_WASHER
+        id: washer
+      - trigger: event
+        event_type: mobile_app_notification_action
+        event_data:
+          action: SILENCE_DRYER
+        id: dryer
+      - trigger: event
+        event_type: mobile_app_notification_action
+        event_data:
+          tag: laundry_dryer
+          action_1_key: SILENCE_DRYER
+        id: dryer
+    conditions: []
+    actions:
+      - action: script.laundry_silence_alarm
+        data:
+          appliance: "{{ trigger.id }}"
+    mode: parallel
+    max: 4
+
+  - id: laundry_phone_notification_keepalive
+    alias: "Laundry: Restore Cleared Persistent Phone Notification"
+    description: "Re-posts persistent phone notifications if swiped away while the load is still complete."
+    triggers:
+      - trigger: event
+        event_type: mobile_app_notification_cleared
+        event_data:
+          tag: laundry_washer
+        id: washer
+      - trigger: event
+        event_type: mobile_app_notification_cleared
+        event_data:
+          tag: laundry_dryer
+        id: dryer
+    conditions:
+      - condition: template
+        value_template: "{{ is_state('input_boolean.' ~ trigger.id ~ '_complete', 'on') }}"
+    actions:
+      - action: script.laundry_send_phone_notifications
+        data:
+          appliance: "{{ trigger.id }}"
+    mode: parallel
+    max: 4
+
+  - id: laundry_reset_on_garage_activity
+    alias: "Laundry: Reset Complete & Silence on Garage Door or Motion"
+    description: "Resets laundry complete/silence state and clears notifications when garage door opens or motion triggers."
+    triggers:
+      - trigger: state
+        entity_id: cover.garagedoor_door
+        to:
+          - "open"
+          - "opening"
+      - trigger: state
+        entity_id: binary_sensor.garagedoor_motion
+        to: "on"
+    conditions:
+      - condition: or
+        conditions:
+          - condition: state
+            entity_id: input_boolean.washer_complete
+            state: "on"
+          - condition: state
+            entity_id: input_boolean.washer_alarm_silenced
+            state: "on"
+          - condition: state
+            entity_id: input_boolean.dryer_complete
+            state: "on"
+          - condition: state
+            entity_id: input_boolean.dryer_alarm_silenced
+            state: "on"
+    actions:
+      - if:
+          - condition: or
+            conditions:
+              - condition: state
+                entity_id: input_boolean.washer_complete
+                state: "on"
+              - condition: state
+                entity_id: input_boolean.washer_alarm_silenced
+                state: "on"
+        then:
+          - action: script.laundry_reset_appliance
+            data:
+              appliance: washer
+      - if:
+          - condition: or
+            conditions:
+              - condition: state
+                entity_id: input_boolean.dryer_complete
+                state: "on"
+              - condition: state
+                entity_id: input_boolean.dryer_alarm_silenced
+                state: "on"
+        then:
+          - action: script.laundry_reset_appliance
+            data:
+              appliance: dryer
+    mode: single
+
+  - id: laundry_reset_on_timeout_or_restart
+    alias: "Laundry: Reset Complete & Silence on Timeout or New Cycle"
+    description: "Resets complete/silence state and clears notifications when the 60m timer finishes or a new cycle starts."
+    triggers:
+      - trigger: event
+        event_type: timer.finished
+        event_data:
+          entity_id: timer.washer_complete_timeout
+        id: washer
+      - trigger: state
+        entity_id: sensor.washer_machine_state
+        to: "run"
+        id: washer
+      - trigger: event
+        event_type: timer.finished
+        event_data:
+          entity_id: timer.dryer_complete_timeout
+        id: dryer
+      - trigger: state
+        entity_id: sensor.dryer_machine_state
+        to: "run"
+        id: dryer
+    conditions:
+      - condition: or
+        conditions:
+          - condition: template
+            value_template: "{{ is_state('input_boolean.' ~ trigger.id ~ '_complete', 'on') }}"
+          - condition: template
+            value_template: "{{ is_state('input_boolean.' ~ trigger.id ~ '_alarm_silenced', 'on') }}"
+    actions:
+      - action: script.laundry_reset_appliance
+        data:
+          appliance: "{{ trigger.id }}"
+    mode: parallel
+    max: 4
