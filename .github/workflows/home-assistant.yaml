@@ -1,0 +1,375 @@
+---
+# yaml-language-server: $schema=https://json.schemastore.org/github-workflow.json
+name: "Home Assistant Checks"
+
+on:
+  workflow_dispatch:
+    inputs:
+      validate_all_esphome:
+        description: "Validate all HomeAssistant/esphome device configs"
+        type: boolean
+        default: true
+  pull_request:
+    branches: ["main"]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+env:
+  # renovate: datasource=docker depName=ghcr.io/home-assistant/home-assistant
+  HA_VERSION: "2026.12.0"
+  # renovate: datasource=github-releases depName=astral-sh/ruff
+  RUFF_VERSION: "0.17.6"
+  # renovate: datasource=github-releases depName=koalaman/shellcheck
+  SHELLCHECK_VERSION: v0.12.0
+
+jobs:
+  changes:
+    name: Detect Changes
+    runs-on: ubuntu-latest
+    outputs:
+      ha_any: ${{ steps.filter.outputs.ha_any }}
+      ha_core: ${{ steps.filter.outputs.ha_core }}
+      ha_scripts: ${{ steps.filter.outputs.ha_scripts }}
+      ha_esphome: ${{ steps.filter.outputs.ha_esphome }}
+      ha_exists: ${{ steps.filter.outputs.ha_exists }}
+      ha_esphome_exists: ${{ steps.filter.outputs.ha_esphome_exists }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Detect changed paths
+        id: filter
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+        run: |
+          set -euo pipefail
+          if [[ -d HomeAssistant ]]; then
+            echo "ha_exists=true" >> "${GITHUB_OUTPUT}"
+          else
+            echo "ha_exists=false" >> "${GITHUB_OUTPUT}"
+          fi
+
+          if [[ -d HomeAssistant/esphome ]]; then
+            echo "ha_esphome_exists=true" >> "${GITHUB_OUTPUT}"
+          else
+            echo "ha_esphome_exists=false" >> "${GITHUB_OUTPUT}"
+          fi
+
+          if [[ "${EVENT_NAME}" == "workflow_dispatch" ]]; then
+            echo "ha_any=true" >> "${GITHUB_OUTPUT}"
+            echo "ha_core=true" >> "${GITHUB_OUTPUT}"
+            echo "ha_scripts=true" >> "${GITHUB_OUTPUT}"
+            echo "ha_esphome=true" >> "${GITHUB_OUTPUT}"
+            exit 0
+          fi
+
+          changed="$(git diff --name-only "${BASE_SHA}...HEAD")"
+          echo "Changed files:"
+          echo "${changed}"
+
+          check_path() {
+            local key="$1"
+            local pattern="$2"
+            if echo "${changed}" | grep -qE "${pattern}"; then
+              echo "${key}=true" >> "${GITHUB_OUTPUT}"
+            else
+              echo "${key}=false" >> "${GITHUB_OUTPUT}"
+            fi
+          }
+
+          check_path ha_any '^(HomeAssistant/|scripts/validate-home-assistant\.py$|\.github/workflows/home-assistant\.yaml$)'
+          check_path ha_core '^(HomeAssistant/(configuration|automations|scripts|scenes)\.ya?ml$|HomeAssistant/(packages|blueprints|themes)/|scripts/validate-home-assistant\.py$|\.github/workflows/home-assistant\.yaml$)'
+          check_path ha_scripts '^(HomeAssistant/scripts/|scripts/(validate-home-assistant|validate-ha-esphome|test-ha-git)\.py$|\.github/workflows/home-assistant\.yaml$)'
+          check_path ha_esphome '^(HomeAssistant/esphome/|ESPHomeConfigs/|scripts/validate-ha-esphome\.py$|\.github/workflows/home-assistant\.yaml$)'
+
+  static-validate:
+    name: Home Assistant Static & Security Checks
+    needs: changes
+    if: ${{ needs.changes.outputs.ha_any == 'true' && needs.changes.outputs.ha_exists == 'true' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Cache pip packages
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.cache/pip
+          key: ha-static-pip-${{ runner.os }}-v1
+          restore-keys: |
+            ha-static-pip-${{ runner.os }}-
+
+      - name: Install validation dependencies
+        run: |
+          set -euo pipefail
+          python3 -m pip install --quiet pyyaml jinja2
+
+      - name: Run Home Assistant static, YAML, Jinja2, dashboard & security checks
+        run: |
+          set -euo pipefail
+          python3 scripts/validate-home-assistant.py \
+            --ha-dir HomeAssistant \
+            --summary-out /tmp/ha-static-summary.md
+
+      - name: Check syntax of HomeAssistant/www JavaScript assets
+        run: |
+          set -euo pipefail
+          if [[ ! -d HomeAssistant/www ]]; then
+            echo "No HomeAssistant/www directory."
+            exit 0
+          fi
+          mapfile -t js_files < <(find HomeAssistant/www -type f \( -name '*.js' -o -name '*.mjs' \) | sort)
+          if [[ "${#js_files[@]}" -eq 0 ]]; then
+            echo "No JavaScript files in HomeAssistant/www/."
+            exit 0
+          fi
+          for js in "${js_files[@]}"; do
+            echo "Checking JS syntax: ${js}"
+            node --check "${js}"
+          done
+
+  ha-check-config:
+    name: Home Assistant Core Check Config
+    needs: changes
+    if: ${{ needs.changes.outputs.ha_core == 'true' && needs.changes.outputs.ha_exists == 'true' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+      pull-requests: write
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Prepare isolated Home Assistant config directory
+        run: |
+          set -euo pipefail
+          python3 -m pip install --quiet pyyaml jinja2
+          python3 scripts/validate-home-assistant.py \
+            --ha-dir HomeAssistant \
+            --prepare-ha-dir /tmp/ha-config
+
+      - name: Run official Home Assistant check_config
+        id: check_config
+        run: |
+          set -euo pipefail
+          image="ghcr.io/home-assistant/home-assistant:${HA_VERSION}"
+          echo "Pulling ${image}..."
+          docker pull --quiet "${image}"
+
+          set +e
+          docker run --rm \
+            -v /tmp/ha-config:/config \
+            "${image}" \
+            python -m homeassistant --script check_config --config /config --info all \
+            > /tmp/ha-check-raw.log 2>&1
+          rc=$?
+          set -e
+
+          # Strip ANSI escape sequences for clean logs and summaries
+          sed -E 's/\x1B\[[0-9;]*[mK]//g' /tmp/ha-check-raw.log > /tmp/ha-check.log
+          cat /tmp/ha-check.log
+
+          failed=0
+          if [[ "${rc}" -ne 0 ]]; then
+            failed=1
+          fi
+          if grep -qE '(^Failed config|Configuration errors|Fatal error while loading config)' /tmp/ha-check.log; then
+            failed=1
+          fi
+
+          {
+            if [[ "${failed}" -eq 0 ]]; then
+              echo "### Home Assistant Core \`check_config\` (\`${HA_VERSION}\`) — ✅ Passed"
+            else
+              echo "### Home Assistant Core \`check_config\` (\`${HA_VERSION}\`) — ❌ Failed"
+            fi
+            echo ""
+            echo "<details>"
+            echo "<summary>Click to view <code>hass --script check_config</code> output</summary>"
+            echo ""
+            echo '```text'
+            tail -n 200 /tmp/ha-check.log
+            echo '```'
+            echo "</details>"
+          } > /tmp/ha-check-summary.md
+
+          cat /tmp/ha-check-summary.md >> "${GITHUB_STEP_SUMMARY}"
+          echo "summary_ready=true" >> "${GITHUB_OUTPUT}"
+
+          if [[ "${failed}" -ne 0 ]]; then
+            echo "ERROR: Home Assistant check_config failed (exit code ${rc})." >&2
+            exit 1
+          fi
+
+      - name: Post Home Assistant check_config PR comment
+        if: ${{ always() && github.event_name == 'pull_request' && steps.check_config.outputs.summary_ready == 'true' }}
+        continue-on-error: true
+        uses: mshick/add-pr-comment@ec328af66588ab8f77cdeb2c264f14aba45bbf59 # v3.12
+        with:
+          message-id: "home-assistant-check-config"
+          message-path: /tmp/ha-check-summary.md
+
+  ha-python-scripts:
+    name: Home Assistant Scripts Lint & Safety Tests
+    needs: changes
+    if: ${{ needs.changes.outputs.ha_scripts == 'true' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Cache pip packages
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.cache/pip
+          key: ha-static-pip-${{ runner.os }}-v1
+          restore-keys: |
+            ha-static-pip-${{ runner.os }}-
+
+      - name: Install Python test dependencies
+        run: |
+          set -euo pipefail
+          python3 -m pip install --quiet pyyaml jinja2
+
+      - name: Setup Mise
+        uses: jdx/mise-action@7e2b3c3d1450331892809a84e22e30e3f52c1e92 # v5.5.0
+        env:
+          GITHUB_TOKEN: "${{ secrets.GITHUB_TOKEN }}"
+        with:
+          cache: true
+          install: false
+
+      - name: Lint Python scripts (ruff & py_compile)
+        env:
+          MISE_GITHUB_TOKEN: "${{ secrets.GITHUB_TOKEN }}"
+        run: |
+          set -euo pipefail
+          shopt -s nullglob
+
+          ci_py=(
+            scripts/validate-home-assistant.py
+            scripts/validate-ha-esphome.py
+            scripts/test-ha-git.py
+          )
+          ha_py=(HomeAssistant/scripts/*.py)
+
+          python3 -B -m py_compile "${ci_py[@]}" "${ha_py[@]}"
+
+          # Strict ruff on CI validation scripts
+          mise exec "aqua:astral-sh/ruff@${RUFF_VERSION}" -- \
+            ruff check --no-cache "${ci_py[@]}"
+
+          # Bug-focused ruff on HomeAssistant/scripts/ (preserves HA container Python compat)
+          if [[ "${#ha_py[@]}" -gt 0 ]]; then
+            mise exec "aqua:astral-sh/ruff@${RUFF_VERSION}" -- \
+              ruff check --no-cache \
+              --select E,F,B \
+              --ignore E501,E741,F541,F841 \
+              HomeAssistant/scripts/
+          else
+            echo "No Python scripts in HomeAssistant/scripts/ yet."
+          fi
+
+      - name: Run validator & ha_git.py safety unit tests
+        run: |
+          set -euo pipefail
+          python3 -B -m unittest scripts/test-ha-git.py -v
+
+      - name: ShellCheck any HomeAssistant shell scripts
+        env:
+          MISE_GITHUB_TOKEN: "${{ secrets.GITHUB_TOKEN }}"
+        run: |
+          set -euo pipefail
+          if [[ ! -d HomeAssistant/scripts ]]; then
+            echo "No HomeAssistant/scripts/ directory yet."
+            exit 0
+          fi
+          mapfile -t sh_files < <(find HomeAssistant/scripts -type f -name '*.sh' | sort)
+          if [[ "${#sh_files[@]}" -eq 0 ]]; then
+            echo "No shell scripts in HomeAssistant/scripts/."
+            exit 0
+          fi
+          mise exec "aqua:koalaman/shellcheck@${SHELLCHECK_VERSION}" -- shellcheck "${sh_files[@]}"
+
+  ha-esphome-validate:
+    name: Validate Home Assistant ESPHome Devices
+    needs: changes
+    if: ${{ needs.changes.outputs.ha_esphome == 'true' && needs.changes.outputs.ha_esphome_exists == 'true' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Cache pip packages
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.cache/pip
+          key: ha-esphome-pip-${{ runner.os }}-v1
+          restore-keys: |
+            ha-esphome-pip-${{ runner.os }}-
+
+      - name: Validate HomeAssistant/esphome device configs
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          VALIDATE_ALL: ${{ inputs.validate_all_esphome || false }}
+        run: |
+          set -euo pipefail
+          python3 -m pip install --quiet esphome
+
+          args=(--esphome-dir HomeAssistant/esphome)
+          if [[ "${VALIDATE_ALL}" == "true" ]]; then
+            args+=(--all)
+          elif [[ "${EVENT_NAME}" == "pull_request" && -n "${BASE_SHA}" ]]; then
+            args+=(--base-sha "${BASE_SHA}")
+          else
+            args+=(--all)
+          fi
+
+          python3 scripts/validate-ha-esphome.py "${args[@]}"
+
+  home-assistant-status:
+    name: Home Assistant Success
+    needs:
+      - static-validate
+      - ha-check-config
+      - ha-python-scripts
+      - ha-esphome-validate
+    runs-on: ubuntu-latest
+    if: ${{ always() }}
+    steps:
+      - name: Any required jobs failed or cancelled?
+        if: ${{ contains(needs.*.result, 'failure') || contains(needs.*.result, 'cancelled') }}
+        env:
+          RESULTS: ${{ toJSON(needs.*.result) }}
+        run: |
+          echo "One or more Home Assistant checks failed or were cancelled: ${RESULTS}"
+          exit 1
+
+      - name: All required jobs passed or skipped
+        env:
+          RESULTS: ${{ toJSON(needs.*.result) }}
+        run: |
+          echo "All Home Assistant checks passed or skipped: ${RESULTS}"

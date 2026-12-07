@@ -13,9 +13,25 @@
 # Kubernetes
 kubeconfig
 talosconfig
+# Home Assistant (defense-in-depth local safety net)
+HomeAssistant/secrets.yaml
+HomeAssistant/notify.yaml
+HomeAssistant/.storage/
+HomeAssistant/.ssh/
+HomeAssistant/.cloud/
+HomeAssistant/.esphome/
+HomeAssistant/esphome/secrets.yaml
+HomeAssistant/esphome/.esphome/
+HomeAssistant/esphome/_ci_*.yaml
+HomeAssistant/*.db
+HomeAssistant/*.db-wal
+HomeAssistant/*.db-shm
+HomeAssistant/*.log
 # Misc.
 .private/
 .task/
 .venv/
+__pycache__/
+*.py[cod]
 .DS_Store
 Thumbs.db
