@@ -6,11 +6,13 @@
  *  - Instant 0ms local selection + Search filter + Select All / Clear
  *  - Internally scrollable compact box (Mobile & Desktop friendly)
  *  - Direct "Commit & Push (N)" and "Stage Only" buttons
+ *  - Full-screen dimmed Check Config modal popup (auto-triggers when
+ *    homeassistant.check_config is called on the Git Sync page, or via button)
  *
  * Install:
  *   1. Copy to /config/www/ha-git-files-card.js
  *   2. Settings -> Dashboards -> ⋮ -> Resources -> Add Resource:
- *        URL: /local/ha-git-files-card.js?v=1
+ *        URL: /local/ha-git-files-card.js?v=2
  *        Type: JavaScript Module
  */
 
@@ -25,6 +27,29 @@ class HaGitFilesCard extends HTMLElement {
     this._filter = "";
     this._lastSig = "";
     this._rendered = false;
+    this._unsubCallService = null;
+    this._subscribedConn = null;
+    this._subscribing = false;
+    this._overlayHost = null;
+    this._overlayShadow = null;
+    this._checkModal = null; // { phase: 'checking'|'valid'|'invalid'|'error', errors, warnings, checkedAt, confirmAction, copied, actionMsg }
+    this._lastCheckTs = 0;
+    this._onKeyDown = (e) => {
+      if (e.key === "Escape" && this._checkModal && this._checkModal.phase !== "checking") {
+        this._closeCheckModal();
+      }
+    };
+  }
+
+  connectedCallback() {
+    window.addEventListener("keydown", this._onKeyDown);
+    this._ensureCallServiceSubscription();
+  }
+
+  disconnectedCallback() {
+    window.removeEventListener("keydown", this._onKeyDown);
+    this._teardownCallServiceSubscription();
+    this._destroyOverlay();
   }
 
   setConfig(config) {
@@ -48,6 +73,7 @@ class HaGitFilesCard extends HTMLElement {
 
   set hass(hass) {
     this._hass = hass;
+    this._ensureCallServiceSubscription();
     const st = hass.states[this._config.entity];
     const act = hass.states[this._config.activity_entity];
     const attrs = st ? st.attributes || {} : {};
@@ -135,6 +161,572 @@ class HaGitFilesCard extends HTMLElement {
       git_action: "stage_batch",
       git_file_path: payload,
     });
+  }
+
+  _ensureCallServiceSubscription() {
+    const conn = this._hass && this._hass.connection;
+    if (!conn || !this.isConnected) return;
+    if (this._subscribedConn === conn || this._subscribing) return;
+
+    this._teardownCallServiceSubscription();
+    this._subscribing = true;
+    conn
+      .subscribeEvents((ev) => {
+        const d = ev && ev.data;
+        if (!d) return;
+        if (d.domain === "homeassistant" && d.service === "check_config") {
+          this._runCheckConfig();
+        }
+      }, "call_service")
+      .then((unsub) => {
+        this._subscribing = false;
+        if (!this.isConnected) {
+          if (typeof unsub === "function") unsub();
+          return;
+        }
+        this._unsubCallService = unsub;
+        this._subscribedConn = conn;
+      })
+      .catch(() => {
+        this._subscribing = false;
+      });
+  }
+
+  _teardownCallServiceSubscription() {
+    if (typeof this._unsubCallService === "function") {
+      try {
+        this._unsubCallService();
+      } catch (_e) {
+        // Ignore teardown errors
+      }
+    }
+    this._unsubCallService = null;
+    this._subscribedConn = null;
+    this._subscribing = false;
+  }
+
+  async _runCheckConfig() {
+    if (!this._hass) return;
+    const now = Date.now();
+    if (this._checkModal && this._checkModal.phase === "checking") return;
+    if (now - this._lastCheckTs < 2000 && this._checkModal) return;
+    this._lastCheckTs = now;
+
+    this._checkModal = {
+      phase: "checking",
+      errors: "",
+      warnings: "",
+      checkedAt: "",
+      confirmAction: "",
+      copied: false,
+      actionMsg: "",
+    };
+    this._renderOverlay();
+
+    try {
+      const res = await this._hass.callApi("POST", "config/core/check_config");
+      const valid = res && res.result === "valid";
+      const errors = res && res.errors ? String(res.errors).trim() : "";
+      const warnings = res && res.warnings ? String(res.warnings).trim() : "";
+      const checkedAt = new Date().toLocaleTimeString([], {
+        hour: "2-digit",
+        minute: "2-digit",
+        second: "2-digit",
+      });
+      this._checkModal = {
+        phase: valid ? "valid" : "invalid",
+        errors,
+        warnings,
+        checkedAt,
+        confirmAction: "",
+        copied: false,
+        actionMsg: "",
+      };
+    } catch (err) {
+      const msg =
+        (err && (err.message || err.body?.message)) ||
+        "Could not reach /api/config/core/check_config (admin permissions required).";
+      this._checkModal = {
+        phase: "error",
+        errors: String(msg),
+        warnings: "",
+        checkedAt: new Date().toLocaleTimeString(),
+        confirmAction: "",
+        copied: false,
+        actionMsg: "",
+      };
+    }
+    this._renderOverlay();
+  }
+
+  _closeCheckModal() {
+    this._checkModal = null;
+    this._destroyOverlay();
+  }
+
+  _destroyOverlay() {
+    if (this._overlayHost && this._overlayHost.parentNode) {
+      this._overlayHost.parentNode.removeChild(this._overlayHost);
+    }
+    this._overlayHost = null;
+    this._overlayShadow = null;
+  }
+
+  _renderOverlay() {
+    if (!this._checkModal) {
+      this._destroyOverlay();
+      return;
+    }
+    if (!this._overlayHost) {
+      this._overlayHost = document.createElement("div");
+      this._overlayHost.setAttribute("data-ha-git-check-overlay", "true");
+      this._overlayShadow = this._overlayHost.attachShadow({ mode: "open" });
+      document.body.appendChild(this._overlayHost);
+    }
+
+    const m = this._checkModal;
+    const isChecking = m.phase === "checking";
+    const isValid = m.phase === "valid";
+    const isInvalid = m.phase === "invalid";
+    const hasWarnings = Boolean(m.warnings);
+
+    const toneClass = isChecking
+      ? "tone-checking"
+      : isValid
+      ? hasWarnings
+        ? "tone-warn"
+        : "tone-valid"
+      : "tone-invalid";
+
+    const badgeText = isChecking
+      ? "VALIDATING"
+      : isValid
+      ? hasWarnings
+        ? "VALID WITH WARNINGS"
+        : "PASSED"
+      : isInvalid
+      ? "FAILED"
+      : "CHECK ERROR";
+
+    const iconHtml = isChecking
+      ? `<div class="spinner" aria-hidden="true"></div>`
+      : isValid
+      ? `<div class="status-icon valid">&#10003;</div>`
+      : `<div class="status-icon invalid">&#10005;</div>`;
+
+    const titleText = isChecking
+      ? "Checking Configuration..."
+      : isValid
+      ? hasWarnings
+        ? "Configuration Valid (Warnings)"
+        : "Configuration Valid!"
+      : isInvalid
+      ? "Configuration Invalid!"
+      : "Config Check Failed";
+
+    const subtitleText = isChecking
+      ? "Validating your Home Assistant YAML files, packages, automations, and scripts."
+      : isValid
+      ? "All Home Assistant configuration checks passed. Safe to reload YAML or restart."
+      : isInvalid
+      ? "Do NOT restart Home Assistant until these errors are fixed."
+      : "Could not complete the configuration check via Home Assistant API.";
+
+    const warningsBlock = hasWarnings
+      ? `
+        <div class="detail-section">
+          <div class="detail-head">
+            <span class="detail-label warn">Warnings</span>
+          </div>
+          <pre class="detail-pre warn-pre">${this._escape(m.warnings)}</pre>
+        </div>
+      `
+      : "";
+
+    const errorsBlock =
+      (isInvalid || m.phase === "error") && m.errors
+        ? `
+        <div class="detail-section">
+          <div class="detail-head">
+            <span class="detail-label err">Error Details</span>
+            <button type="button" class="copy-btn" id="btnCopyError">${m.copied ? "Copied!" : "Copy Error"}</button>
+          </div>
+          <pre class="detail-pre err-pre">${this._escape(m.errors)}</pre>
+        </div>
+      `
+        : "";
+
+    const actionBanner = m.actionMsg
+      ? `<div class="action-toast">${this._escape(m.actionMsg)}</div>`
+      : "";
+
+    let footerHtml = "";
+    if (isChecking) {
+      footerHtml = `<div class="checking-note">Please wait a moment&hellip;</div>`;
+    } else if (isValid) {
+      const restartConfirm = m.confirmAction === "restart";
+      footerHtml = `
+        <button type="button" class="modal-btn btn-secondary" id="btnReloadYaml">Reload YAML</button>
+        <button type="button" class="modal-btn ${restartConfirm ? "btn-danger" : "btn-amber"}" id="btnRestartHa">
+          ${restartConfirm ? "Confirm Restart HA?" : "Restart HA"}
+        </button>
+        <button type="button" class="modal-btn btn-success" id="btnCloseModal">Done</button>
+      `;
+    } else {
+      const rollbackConfirm = m.confirmAction === "rollback";
+      footerHtml = `
+        <button type="button" class="modal-btn ${rollbackConfirm ? "btn-danger" : "btn-amber"}" id="btnRollbackPull">
+          ${rollbackConfirm ? "Confirm Rollback?" : "Rollback Pull"}
+        </button>
+        <button type="button" class="modal-btn btn-secondary" id="btnRecheck">Re-check</button>
+        <button type="button" class="modal-btn btn-close-err" id="btnCloseModal">Close</button>
+      `;
+    }
+
+    this._overlayShadow.innerHTML = `
+      <style>
+        * { box-sizing: border-box; }
+        .backdrop {
+          position: fixed;
+          inset: 0;
+          z-index: 999999;
+          background: rgba(3, 6, 12, 0.8);
+          backdrop-filter: blur(8px);
+          -webkit-backdrop-filter: blur(8px);
+          display: flex;
+          align-items: center;
+          justify-content: center;
+          padding: 20px;
+          font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Inter, sans-serif;
+          animation: fadeIn 0.16s ease-out;
+        }
+        @keyframes fadeIn {
+          from { opacity: 0; }
+          to { opacity: 1; }
+        }
+        @keyframes popIn {
+          from { opacity: 0; transform: scale(0.95) translateY(8px); }
+          to { opacity: 1; transform: scale(1) translateY(0); }
+        }
+        @keyframes spin {
+          to { transform: rotate(360deg); }
+        }
+        .dialog {
+          width: 100%;
+          max-width: 540px;
+          background: linear-gradient(165deg, #131b2b 0%, #0b1019 100%);
+          color: #f1f5f9;
+          border-radius: 20px;
+          padding: 24px;
+          border: 2px solid rgba(148, 163, 184, 0.25);
+          box-shadow: 0 32px 80px rgba(0, 0, 0, 0.72);
+          animation: popIn 0.18s ease-out;
+          max-height: 90vh;
+          display: flex;
+          flex-direction: column;
+        }
+        .dialog.tone-valid {
+          border-color: rgba(34, 197, 94, 0.65);
+          box-shadow: 0 32px 80px rgba(0, 0, 0, 0.72), 0 0 42px rgba(34, 197, 94, 0.22);
+        }
+        .dialog.tone-warn {
+          border-color: rgba(251, 191, 36, 0.65);
+          box-shadow: 0 32px 80px rgba(0, 0, 0, 0.72), 0 0 42px rgba(251, 191, 36, 0.2);
+        }
+        .dialog.tone-invalid {
+          border-color: rgba(239, 68, 68, 0.75);
+          box-shadow: 0 32px 80px rgba(0, 0, 0, 0.72), 0 0 46px rgba(239, 68, 68, 0.28);
+        }
+        .dialog.tone-checking {
+          border-color: rgba(56, 189, 248, 0.55);
+          box-shadow: 0 32px 80px rgba(0, 0, 0, 0.72), 0 0 36px rgba(56, 189, 248, 0.18);
+        }
+        .hero {
+          display: flex;
+          flex-direction: column;
+          align-items: center;
+          text-align: center;
+        }
+        .status-icon {
+          width: 68px;
+          height: 68px;
+          border-radius: 50%;
+          display: grid;
+          place-items: center;
+          font-size: 36px;
+          font-weight: 900;
+          margin-bottom: 14px;
+        }
+        .status-icon.valid {
+          background: rgba(34, 197, 94, 0.18);
+          color: #4ade80;
+          border: 2px solid rgba(74, 222, 128, 0.65);
+          box-shadow: 0 0 28px rgba(34, 197, 94, 0.35);
+        }
+        .status-icon.invalid {
+          background: rgba(239, 68, 68, 0.18);
+          color: #f87171;
+          border: 2px solid rgba(248, 113, 113, 0.7);
+          box-shadow: 0 0 28px rgba(239, 68, 68, 0.35);
+        }
+        .spinner {
+          width: 60px;
+          height: 60px;
+          border-radius: 50%;
+          border: 4px solid rgba(56, 189, 248, 0.2);
+          border-top-color: #38bdf8;
+          animation: spin 0.8s linear infinite;
+          margin-bottom: 16px;
+        }
+        .badge {
+          font-size: 11px;
+          font-weight: 800;
+          letter-spacing: 0.12em;
+          padding: 4px 11px;
+          border-radius: 999px;
+          margin-bottom: 10px;
+        }
+        .tone-valid .badge {
+          background: rgba(34, 197, 94, 0.18);
+          color: #86efac;
+          border: 1px solid rgba(74, 222, 128, 0.45);
+        }
+        .tone-warn .badge {
+          background: rgba(251, 191, 36, 0.18);
+          color: #fde68a;
+          border: 1px solid rgba(251, 191, 36, 0.45);
+        }
+        .tone-invalid .badge {
+          background: rgba(239, 68, 68, 0.2);
+          color: #fecaca;
+          border: 1px solid rgba(248, 113, 113, 0.5);
+        }
+        .tone-checking .badge {
+          background: rgba(56, 189, 248, 0.16);
+          color: #7dd3fc;
+          border: 1px solid rgba(56, 189, 248, 0.4);
+        }
+        h2 {
+          margin: 0 0 6px 0;
+          font-size: 23px;
+          font-weight: 800;
+          letter-spacing: -0.02em;
+        }
+        .subtitle {
+          margin: 0;
+          font-size: 14px;
+          color: #cbd5e1;
+          line-height: 1.45;
+          max-width: 440px;
+        }
+        .checked-at {
+          margin-top: 8px;
+          font-size: 11.5px;
+          color: #64748b;
+        }
+        .detail-section {
+          margin-top: 16px;
+          display: flex;
+          flex-direction: column;
+          min-height: 0;
+        }
+        .detail-head {
+          display: flex;
+          align-items: center;
+          justify-content: space-between;
+          margin-bottom: 6px;
+        }
+        .detail-label {
+          font-size: 11.5px;
+          font-weight: 700;
+          text-transform: uppercase;
+          letter-spacing: 0.08em;
+        }
+        .detail-label.err { color: #fca5a5; }
+        .detail-label.warn { color: #fde68a; }
+        .copy-btn {
+          border: 1px solid rgba(255, 255, 255, 0.16);
+          background: rgba(255, 255, 255, 0.06);
+          color: #e2e8f0;
+          border-radius: 8px;
+          padding: 4px 10px;
+          font-size: 11.5px;
+          font-weight: 600;
+          cursor: pointer;
+        }
+        .copy-btn:hover { background: rgba(255, 255, 255, 0.14); }
+        .detail-pre {
+          margin: 0;
+          padding: 12px;
+          border-radius: 12px;
+          font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+          font-size: 12px;
+          line-height: 1.5;
+          white-space: pre-wrap;
+          word-break: break-word;
+          overflow-y: auto;
+          max-height: 240px;
+        }
+        .err-pre {
+          background: rgba(127, 29, 29, 0.28);
+          border: 1px solid rgba(248, 113, 113, 0.4);
+          color: #fee2e2;
+        }
+        .warn-pre {
+          background: rgba(120, 53, 15, 0.28);
+          border: 1px solid rgba(251, 191, 36, 0.35);
+          color: #fef3c7;
+        }
+        .action-toast {
+          margin-top: 12px;
+          padding: 9px 12px;
+          border-radius: 10px;
+          background: rgba(56, 189, 248, 0.15);
+          border: 1px solid rgba(56, 189, 248, 0.35);
+          color: #bae6fd;
+          font-size: 12.5px;
+          font-weight: 600;
+          text-align: center;
+        }
+        .footer {
+          margin-top: 20px;
+          display: flex;
+          gap: 10px;
+          justify-content: center;
+          flex-wrap: wrap;
+        }
+        .checking-note {
+          font-size: 12.5px;
+          color: #94a3b8;
+        }
+        .modal-btn {
+          flex: 1;
+          min-width: 110px;
+          border: none;
+          border-radius: 12px;
+          padding: 11px 14px;
+          font-size: 13.5px;
+          font-weight: 700;
+          cursor: pointer;
+          transition: transform 0.12s ease, opacity 0.12s ease;
+        }
+        .modal-btn:active { transform: scale(0.98); }
+        .btn-success {
+          background: linear-gradient(135deg, #22c55e, #16a34a);
+          color: #052e16;
+        }
+        .btn-secondary {
+          background: rgba(255, 255, 255, 0.08);
+          color: #f1f5f9;
+          border: 1px solid rgba(255, 255, 255, 0.16);
+        }
+        .btn-amber {
+          background: rgba(251, 191, 36, 0.18);
+          color: #fde68a;
+          border: 1px solid rgba(251, 191, 36, 0.45);
+        }
+        .btn-danger {
+          background: linear-gradient(135deg, #ef4444, #dc2626);
+          color: #ffffff;
+        }
+        .btn-close-err {
+          background: rgba(239, 68, 68, 0.18);
+          color: #fecaca;
+          border: 1px solid rgba(248, 113, 113, 0.45);
+        }
+      </style>
+      <div class="backdrop" id="backdrop">
+        <div class="dialog ${toneClass}" role="dialog" aria-modal="true" aria-label="${this._escape(titleText)}">
+          <div class="hero">
+            ${iconHtml}
+            <div class="badge">${badgeText}</div>
+            <h2>${this._escape(titleText)}</h2>
+            <p class="subtitle">${this._escape(subtitleText)}</p>
+            ${m.checkedAt ? `<div class="checked-at">Checked at ${this._escape(m.checkedAt)}</div>` : ""}
+          </div>
+          ${warningsBlock}
+          ${errorsBlock}
+          ${actionBanner}
+          <div class="footer">${footerHtml}</div>
+        </div>
+      </div>
+    `;
+
+    const root = this._overlayShadow;
+    const backdrop = root.getElementById("backdrop");
+    if (backdrop && !isChecking) {
+      backdrop.addEventListener("click", (e) => {
+        if (e.target === backdrop) this._closeCheckModal();
+      });
+    }
+
+    const closeBtn = root.getElementById("btnCloseModal");
+    if (closeBtn) {
+      closeBtn.addEventListener("click", () => this._closeCheckModal());
+    }
+
+    const copyBtn = root.getElementById("btnCopyError");
+    if (copyBtn) {
+      copyBtn.addEventListener("click", () => {
+        if (navigator.clipboard && navigator.clipboard.writeText) {
+          navigator.clipboard.writeText(m.errors).catch(() => {});
+        }
+        this._checkModal = { ...this._checkModal, copied: true };
+        this._renderOverlay();
+      });
+    }
+
+    const reloadBtn = root.getElementById("btnReloadYaml");
+    if (reloadBtn) {
+      reloadBtn.addEventListener("click", () => {
+        this._hass.callService("script", "ha_git_reload_yaml");
+        this._checkModal = {
+          ...this._checkModal,
+          confirmAction: "",
+          actionMsg: "Reloaded YAML automations, scripts, scenes & themes.",
+        };
+        this._renderOverlay();
+      });
+    }
+
+    const restartBtn = root.getElementById("btnRestartHa");
+    if (restartBtn) {
+      restartBtn.addEventListener("click", () => {
+        if (this._checkModal.confirmAction !== "restart") {
+          this._checkModal = { ...this._checkModal, confirmAction: "restart" };
+          this._renderOverlay();
+          return;
+        }
+        this._hass.callService("homeassistant", "restart");
+        this._checkModal = {
+          ...this._checkModal,
+          confirmAction: "",
+          actionMsg: "Restarting Home Assistant Core...",
+        };
+        this._renderOverlay();
+      });
+    }
+
+    const rollbackBtn = root.getElementById("btnRollbackPull");
+    if (rollbackBtn) {
+      rollbackBtn.addEventListener("click", () => {
+        if (this._checkModal.confirmAction !== "rollback") {
+          this._checkModal = { ...this._checkModal, confirmAction: "rollback" };
+          this._renderOverlay();
+          return;
+        }
+        this._hass.callService("script", "ha_git_rollback");
+        this._closeCheckModal();
+      });
+    }
+
+    const recheckBtn = root.getElementById("btnRecheck");
+    if (recheckBtn) {
+      recheckBtn.addEventListener("click", () => {
+        this._lastCheckTs = 0;
+        this._runCheckConfig();
+      });
+    }
   }
 
   _render() {
@@ -362,7 +954,8 @@ class HaGitFilesCard extends HTMLElement {
             <span>${this._escape(this._config.title)}</span>
             <span class="count-pill">${selCount} / ${totalCount || allFiles.length} selected</span>
           </div>
-          <div style="display:flex;gap:6px;">
+          <div style="display:flex;gap:6px;flex-wrap:wrap;">
+            <button class="mini-btn" id="btnCheckConfig" title="Run Home Assistant Check Config with result popup">&#10003; Check Config</button>
             <button class="mini-btn" id="btnSelectAll">${q ? "Select Shown" : "Select All"}</button>
             <button class="mini-btn" id="btnClear">Clear</button>
           </div>
@@ -409,6 +1002,14 @@ class HaGitFilesCard extends HTMLElement {
       filterEl.addEventListener("input", (e) => {
         this._filter = e.target.value;
         this._render();
+      });
+    }
+
+    const btnCheck = this.shadowRoot.getElementById("btnCheckConfig");
+    if (btnCheck) {
+      btnCheck.addEventListener("click", () => {
+        this._lastCheckTs = 0;
+        this._runCheckConfig();
       });
     }
 
