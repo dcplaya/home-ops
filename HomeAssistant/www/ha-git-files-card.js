@@ -34,6 +34,7 @@ class HaGitFilesCard extends HTMLElement {
     this._overlayShadow = null;
     this._checkModal = null; // { phase: 'checking'|'valid'|'invalid'|'error', errors, warnings, checkedAt, confirmAction, copied, actionMsg }
     this._lastCheckTs = 0;
+    this._confirmImportDashboards = false;
     this._onKeyDown = (e) => {
       if (e.key === "Escape" && this._checkModal && this._checkModal.phase !== "checking") {
         this._closeCheckModal();
@@ -1019,6 +1020,7 @@ class HaGitFilesCard extends HTMLElement {
           </div>
           <div style="display:flex;gap:6px;flex-wrap:wrap;">
             <button class="mini-btn" id="btnCheckConfig" title="Run Home Assistant Check Config with result popup">&#10003; Check Config</button>
+            <button class="mini-btn" id="btnImportDashboards" ${running ? "disabled" : ""} title="Import dashboards/dashboard_*.json from Git HEAD into .storage/ (backups saved; restart HA to apply)">${this._confirmImportDashboards ? "Confirm Import?" : "&#8681; Import Dashboards"}</button>
             <button class="mini-btn" id="btnSelectAll">${q ? "Select Shown" : "Select All"}</button>
             <button class="mini-btn" id="btnClear">Clear</button>
           </div>
@@ -1073,6 +1075,27 @@ class HaGitFilesCard extends HTMLElement {
       btnCheck.addEventListener("click", () => {
         this._lastCheckTs = 0;
         this._runCheckConfig();
+      });
+    }
+
+    const btnImportDash = this.shadowRoot.getElementById("btnImportDashboards");
+    if (btnImportDash) {
+      btnImportDash.addEventListener("click", () => {
+        if (!this._hass) return;
+        if (!this._confirmImportDashboards) {
+          this._confirmImportDashboards = true;
+          this._render();
+          setTimeout(() => {
+            if (this._confirmImportDashboards) {
+              this._confirmImportDashboards = false;
+              this._render();
+            }
+          }, 5000);
+          return;
+        }
+        this._confirmImportDashboards = false;
+        this._hass.callService("script", "ha_git_import_dashboards", {});
+        this._render();
       });
     }
 

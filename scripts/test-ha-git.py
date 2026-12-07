@@ -12,7 +12,9 @@ Ensures:
 from __future__ import annotations
 
 import importlib.util
+import json
 import os
+import subprocess
 import tempfile
 import unittest
 from pathlib import Path
@@ -303,6 +305,89 @@ class TestHaGitSafety(unittest.TestCase):
         for invalid in ("", "../escape", "bad..branch", "has space", "trailing/", "foo.lock", "-flag", "a@{b}"):
             with self.subTest(invalid=invalid):
                 self.assertIsNotNone(ha_git.validate_branch_name(invalid))
+
+    def test_import_ui_dashboards_reads_head_preserves_envelope_and_rolls_back(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            cfg_dir = root / "config"
+            repo_dir = cfg_dir / ".git_repo"
+            pre_pull_dir = cfg_dir / ".git_pre_pull_backup"
+            storage_dir = cfg_dir / ".storage"
+            dash_repo_dir = repo_dir / "HomeAssistant" / "dashboards"
+
+            storage_dir.mkdir(parents=True)
+            dash_repo_dir.mkdir(parents=True)
+
+            # Seed live .storage dashboard (old version) + an auth file that must never be touched
+            old_home_cfg = {"views": [{"title": "Old Home", "cards": []}]}
+            storage_envelope = {
+                "version": 1,
+                "minor_version": 2,
+                "key": "lovelace.dashboard_home",
+                "data": {"config": old_home_cfg, "extra_meta": "keep-me"},
+            }
+            home_storage = storage_dir / "lovelace.dashboard_home"
+            home_storage.write_text(json.dumps(storage_envelope, indent=2), encoding="utf-8")
+            auth_storage = storage_dir / "auth"
+            auth_storage.write_text('{"users": []}', encoding="utf-8")
+
+            # Commit NEW dashboard_home.json + an unregistered dashboard_other.json into Git HEAD
+            new_home_cfg = {"views": [{"title": "New Home (Washer Alerts)", "cards": []}]}
+            (dash_repo_dir / "dashboard_home.json").write_text(
+                json.dumps(new_home_cfg, indent=2) + "\n", encoding="utf-8"
+            )
+            (dash_repo_dir / "dashboard_other.json").write_text(
+                json.dumps({"views": [{"title": "Unregistered"}]}, indent=2) + "\n",
+                encoding="utf-8",
+            )
+
+            subprocess.run(["git", "init"], cwd=repo_dir, check=True, capture_output=True)
+            subprocess.run(["git", "config", "user.name", "Test"], cwd=repo_dir, check=True)
+            subprocess.run(["git", "config", "user.email", "test@example.invalid"], cwd=repo_dir, check=True)
+            subprocess.run(["git", "add", "."], cwd=repo_dir, check=True)
+            subprocess.run(["git", "commit", "-m", "init"], cwd=repo_dir, check=True, capture_output=True)
+
+            # Simulate handle_pull()'s export_ui_dashboards overwriting the working tree with old .storage
+            (dash_repo_dir / "dashboard_home.json").write_text(
+                json.dumps(old_home_cfg, indent=2) + "\n", encoding="utf-8"
+            )
+
+            with (
+                mock.patch.object(ha_git, "CONFIG_DIR", cfg_dir),
+                mock.patch.object(ha_git, "REPO_DIR", repo_dir),
+                mock.patch.object(ha_git, "PRE_PULL_DIR", pre_pull_dir),
+            ):
+                # Reject traversal / non-dashboard target names
+                ok_bad, msg_bad = ha_git.import_ui_dashboards(cfg_dir, repo_dir / "HomeAssistant", "../auth")
+                self.assertFalse(ok_bad)
+                self.assertIn("Invalid dashboard target", msg_bad)
+
+                # Import from Git HEAD (must ignore stale working-tree export)
+                ok, msg = ha_git.import_ui_dashboards(cfg_dir, repo_dir / "HomeAssistant")
+                self.assertTrue(ok, msg)
+                self.assertIn("dashboard_home", msg)
+                self.assertIn("Skipped (not registered in .storage/): dashboard_other", msg)
+
+                # Live .storage envelope & extra_meta preserved, config updated to Git HEAD
+                updated_env = json.loads(home_storage.read_text(encoding="utf-8"))
+                self.assertEqual(updated_env["version"], 1)
+                self.assertEqual(updated_env["minor_version"], 2)
+                self.assertEqual(updated_env["key"], "lovelace.dashboard_home")
+                self.assertEqual(updated_env["data"]["extra_meta"], "keep-me")
+                self.assertEqual(updated_env["data"]["config"], new_home_cfg)
+                self.assertFalse((storage_dir / "lovelace.dashboard_other").exists())
+                self.assertEqual(auth_storage.read_text(encoding="utf-8"), '{"users": []}')
+
+                # Second import is a no-op (already up to date)
+                ok2, msg2 = ha_git.import_ui_dashboards(cfg_dir, repo_dir / "HomeAssistant")
+                self.assertTrue(ok2)
+                self.assertIn("Already up to date: dashboard_home", msg2)
+
+                # Rollback restores previous .storage dashboard backup
+                restored = ha_git.restore_dashboard_backups(cfg_dir)
+                self.assertEqual(restored, ["dashboard_home"])
+                rolled_env = json.loads(home_storage.read_text(encoding="utf-8"))
+                self.assertEqual(rolled_env["data"]["config"], old_home_cfg)
 
 
 class TestPlexMediaUpNext(unittest.TestCase):
