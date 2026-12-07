@@ -42,10 +42,12 @@ GIT_AUTHOR_EMAIL = os.environ.get("HA_GIT_AUTHOR_EMAIL", "homeassistant@local")
 # ESPHome YAMLs synced by default (esphome/secrets.yaml & .esphome/ are always blocked)
 INCLUDE_ESPHOME = os.environ.get("HA_GIT_INCLUDE_ESPHOME", "true").lower() == "true"
 
-# Export UI dashboards (.storage/lovelace.dashboard_*) as one-way pretty JSON snapshots
-# into HomeAssistant/dashboards/ (never writes back into live .storage/ on pull)
+# Export UI dashboards (.storage/lovelace.dashboard_*) as pretty JSON snapshots
+# into HomeAssistant/dashboards/. Pulls never touch live .storage/ automatically;
+# use the explicit `import_dashboards` action to apply Git HEAD dashboards into .storage/.
 INCLUDE_DASHBOARDS = os.environ.get("HA_GIT_INCLUDE_DASHBOARDS", "true").lower() == "true"
 DASHBOARD_FILE_RE = re.compile(r"^lovelace\.(dashboard_[A-Za-z0-9_-]+)$")
+DASHBOARD_JSON_RE = re.compile(r"^(dashboard_[A-Za-z0-9_-]+)\.json$")
 
 PROTECTED_BRANCHES = {"main", "master"}
 
@@ -577,6 +579,195 @@ def export_ui_dashboards(config_root: Path, repo_subdir: Path) -> None:
             existing.unlink()
 
 
+def import_ui_dashboards(
+    config_root: Path,
+    repo_subdir: Path,
+    target_filter: str = "",
+) -> Tuple[bool, str]:
+    """
+    Explicitly import committed dashboards (`<SUBDIR>/dashboards/dashboard_*.json`
+    from Git HEAD) into live `<config_root>/.storage/lovelace.dashboard_*`.
+
+    Safety guarantees:
+    - Reads strictly from Git HEAD (never stale working-tree exports).
+    - Only updates existing `.storage/lovelace.dashboard_*` files matching
+      DASHBOARD_JSON_RE (never creates arbitrary `.storage/` files or touches auth).
+    - Validates JSON is an object with a `views` list before writing.
+    - Preserves the `.storage` envelope (`version`, `minor_version`, `key`, sibling `data` keys).
+    - Backs up each modified `.storage` file into `PRE_PULL_DIR/.storage_dashboards/`
+      so `rollback` can restore them.
+    - Writes atomically via temp file + `os.replace`.
+    """
+    if not INCLUDE_DASHBOARDS:
+        return False, "Dashboard sync is disabled (HA_GIT_INCLUDE_DASHBOARDS=false)."
+
+    storage_dir = config_root / ".storage"
+    if not storage_dir.is_dir():
+        return False, f"Home Assistant storage directory not found at {storage_dir}."
+
+    # Optional single-dashboard filter (accepts 'dashboard_home' or 'dashboard_home.json')
+    requested_name = ""
+    if target_filter:
+        cleaned = target_filter.strip().lstrip("/")
+        if cleaned.startswith(f"{SUBDIR}/dashboards/"):
+            cleaned = cleaned[len(f"{SUBDIR}/dashboards/") :]
+        elif cleaned.startswith("dashboards/"):
+            cleaned = cleaned[len("dashboards/") :]
+        if not cleaned.endswith(".json"):
+            cleaned = f"{cleaned}.json"
+        m_req = DASHBOARD_JSON_RE.match(cleaned)
+        if not m_req or is_path_denied(Path("dashboards") / cleaned):
+            return False, f"Invalid dashboard target: '{target_filter}'."
+        requested_name = m_req.group(1)
+
+    dash_git_dir = f"{SUBDIR}/dashboards"
+    ls_res = run_git(["ls-tree", "--name-only", "HEAD", "--", f"{dash_git_dir}/"])
+    if ls_res.returncode != 0:
+        return False, f"Failed to list dashboards in Git HEAD:\n{(ls_res.stderr or ls_res.stdout).strip()}"
+
+    candidates: List[Tuple[str, str]] = []
+    for raw_path in sorted(ls_res.stdout.splitlines()):
+        git_path = raw_path.strip()
+        if not git_path:
+            continue
+        fname = Path(git_path).name
+        m = DASHBOARD_JSON_RE.match(fname)
+        if not m:
+            continue
+        dash_name = m.group(1)
+        if is_path_denied(Path("dashboards") / fname):
+            continue
+        if requested_name and dash_name != requested_name:
+            continue
+        candidates.append((dash_name, git_path))
+
+    if not candidates:
+        if requested_name:
+            return False, f"Dashboard '{requested_name}.json' not found in Git HEAD under {dash_git_dir}/."
+        return False, f"No dashboard_*.json files found in Git HEAD under {dash_git_dir}/."
+
+    backup_dir = PRE_PULL_DIR / ".storage_dashboards"
+    updated: List[str] = []
+    unchanged: List[str] = []
+    skipped_missing: List[str] = []
+    errors: List[str] = []
+
+    for dash_name, git_path in candidates:
+        storage_file = storage_dir / f"lovelace.{dash_name}"
+        if not storage_file.is_file() or storage_file.is_symlink():
+            skipped_missing.append(dash_name)
+            continue
+
+        blob_res = run_git(["show", f"HEAD:{git_path}"])
+        if blob_res.returncode != 0:
+            errors.append(f"{dash_name}: git show failed")
+            continue
+
+        try:
+            new_cfg = json.loads(blob_res.stdout)
+        except json.JSONDecodeError as exc:
+            errors.append(f"{dash_name}: invalid JSON in Git HEAD ({exc})")
+            continue
+
+        if not isinstance(new_cfg, dict) or not isinstance(new_cfg.get("views"), list):
+            errors.append(f"{dash_name}: expected JSON object with a 'views' list")
+            continue
+
+        try:
+            existing_raw = json.loads(storage_file.read_text(encoding="utf-8"))
+        except (OSError, json.JSONDecodeError) as exc:
+            errors.append(f"{dash_name}: failed reading live storage file ({exc})")
+            continue
+
+        if not isinstance(existing_raw, dict):
+            errors.append(f"{dash_name}: unexpected live storage format")
+            continue
+
+        existing_data = existing_raw.get("data")
+        if isinstance(existing_data, dict) and "config" in existing_data:
+            if existing_data.get("config") == new_cfg:
+                unchanged.append(dash_name)
+                continue
+            new_envelope = dict(existing_raw)
+            new_data = dict(existing_data)
+            new_data["config"] = new_cfg
+            new_envelope["data"] = new_data
+        else:
+            if existing_raw == new_cfg:
+                unchanged.append(dash_name)
+                continue
+            new_envelope = {
+                "version": existing_raw.get("version", 1),
+                "minor_version": existing_raw.get("minor_version", 1),
+                "key": existing_raw.get("key", f"lovelace.{dash_name}"),
+                "data": {"config": new_cfg},
+            }
+
+        # Backup live .storage dashboard before writing
+        backup_dir.mkdir(parents=True, exist_ok=True)
+        shutil.copy2(storage_file, backup_dir / storage_file.name)
+
+        # Atomic write to .storage
+        payload = json.dumps(new_envelope, indent=2, ensure_ascii=False) + "\n"
+        tmp_path = storage_dir / f".{storage_file.name}.ha_git.tmp"
+        try:
+            tmp_path.write_text(payload, encoding="utf-8")
+            os.replace(tmp_path, storage_file)
+        except OSError as exc:
+            if tmp_path.exists():
+                try:
+                    tmp_path.unlink()
+                except OSError:
+                    pass
+            errors.append(f"{dash_name}: write failed ({exc})")
+            continue
+
+        updated.append(dash_name)
+
+    # Re-export so repo working tree stays cleanly aligned with live .storage
+    export_ui_dashboards(config_root, repo_subdir)
+
+    if errors:
+        return False, "Dashboard import errors:\n  - " + "\n  - ".join(errors)
+
+    parts: List[str] = []
+    if updated:
+        parts.append(
+            f"Imported {len(updated)} dashboard(s) from Git HEAD into .storage/ "
+            f"({', '.join(updated)}). Previous copies backed up; restart HA to apply."
+        )
+    if unchanged:
+        parts.append(f"Already up to date: {', '.join(unchanged)}.")
+    if skipped_missing:
+        parts.append(
+            f"Skipped (not registered in .storage/): {', '.join(skipped_missing)}."
+        )
+    if not parts:
+        parts.append("No dashboards were updated.")
+    return True, " ".join(parts)
+
+
+def restore_dashboard_backups(config_root: Path) -> List[str]:
+    """Restore any `.storage/lovelace.dashboard_*` backups captured before dashboard import."""
+    backup_dir = PRE_PULL_DIR / ".storage_dashboards"
+    storage_dir = config_root / ".storage"
+    restored: List[str] = []
+    if not backup_dir.is_dir() or not storage_dir.is_dir():
+        return restored
+    for entry in sorted(backup_dir.iterdir()):
+        if not entry.is_file() or entry.is_symlink():
+            continue
+        m = DASHBOARD_FILE_RE.match(entry.name)
+        if not m:
+            continue
+        target = storage_dir / entry.name
+        tmp_path = storage_dir / f".{entry.name}.ha_git.tmp"
+        shutil.copy2(entry, tmp_path)
+        os.replace(tmp_path, target)
+        restored.append(m.group(1))
+    return restored
+
+
 def sync_config_to_repo(include_dashboards: bool = True) -> None:
     repo_subdir = REPO_DIR / SUBDIR
     sync_dir(CONFIG_DIR, repo_subdir)
@@ -1002,6 +1193,11 @@ def handle_discard() -> Dict:
     )
 
 
+def handle_import_dashboards(file_path_arg: str = "") -> Dict:
+    ok, msg = import_ui_dashboards(CONFIG_DIR, REPO_DIR / SUBDIR, target_filter=file_path_arg)
+    return get_status_snapshot("import_dashboards", ok, msg)
+
+
 def handle_rollback() -> Dict:
     restored_from = []
     has_tag = run_git(["rev-parse", "--verify", "--quiet", "refs/tags/pre-pull-backup"]).returncode == 0
@@ -1013,6 +1209,9 @@ def handle_rollback() -> Dict:
         sync_dir(PRE_PULL_DIR, CONFIG_DIR)
         sync_dir(PRE_PULL_DIR, REPO_DIR / SUBDIR)
         restored_from.append("local pre-pull file snapshot")
+    restored_dashes = restore_dashboard_backups(CONFIG_DIR)
+    if restored_dashes:
+        restored_from.append(f".storage dashboards ({', '.join(restored_dashes)})")
     export_ui_dashboards(CONFIG_DIR, REPO_DIR / SUBDIR)
     if not restored_from:
         return get_status_snapshot(
@@ -1048,6 +1247,7 @@ def main() -> int:
             "stash_pop",
             "discard",
             "rollback",
+            "import_dashboards",
         ],
     )
     parser.add_argument("--branch", default="")
@@ -1109,6 +1309,8 @@ def main() -> int:
             result = handle_discard()
         elif args.action == "rollback":
             result = handle_rollback()
+        elif args.action == "import_dashboards":
+            result = handle_import_dashboards(file_path)
         else:
             result = get_status_snapshot(args.action, False, f"Unknown action: {args.action}")
     except Exception as exc:

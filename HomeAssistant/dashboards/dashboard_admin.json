@@ -210,6 +210,32 @@
                 "perform_action": "script.ha_git_rollback"
               },
               "type": "tile"
+            },
+            {
+              "color": "purple",
+              "entity": "script.ha_git_import_dashboards",
+              "grid_options": {
+                "columns": 12,
+                "rows": 1
+              },
+              "hide_state": true,
+              "icon": "mdi:view-dashboard-edit-outline",
+              "icon_tap_action": {
+                "action": "perform-action",
+                "confirmation": {
+                  "text": "Import dashboards from Git HEAD into Home Assistant storage? (Previous dashboards are backed up first; restart HA afterward to apply.)"
+                },
+                "perform_action": "script.ha_git_import_dashboards"
+              },
+              "name": "Import Dashboards from Git",
+              "tap_action": {
+                "action": "perform-action",
+                "confirmation": {
+                  "text": "Import dashboards from Git HEAD into Home Assistant storage? (Previous dashboards are backed up first; restart HA afterward to apply.)"
+                },
+                "perform_action": "script.ha_git_import_dashboards"
+              },
+              "type": "tile"
             }
           ],
           "type": "grid"

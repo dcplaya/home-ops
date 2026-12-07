@@ -427,6 +427,21 @@ script:
         data:
           git_action: rollback
 
+  ha_git_import_dashboards:
+    alias: "Git Sync - Import Dashboards from Git"
+    description: "Imports dashboards/dashboard_*.json from Git HEAD into .storage/ (backs up existing dashboards; restart HA afterward to apply)."
+    icon: mdi:view-dashboard-edit-outline
+    mode: single
+    fields:
+      dashboard_name:
+        description: "Optional dashboard name (e.g. dashboard_home); leave blank to import all changed dashboards"
+        default: ""
+    sequence:
+      - action: script.ha_git_run
+        data:
+          git_action: import_dashboards
+          git_file_path: "{{ dashboard_name | default('') }}"
+
   ha_git_reload_yaml:
     alias: "Git Sync - Reload YAML Configs"
     icon: mdi:reload
