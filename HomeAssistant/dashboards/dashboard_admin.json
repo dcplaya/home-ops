@@ -1,0 +1,506 @@
+{
+  "views": [
+    {
+      "cards": [
+        {
+          "cards": [
+            {
+              "entity": "input_select.default_dashboard",
+              "type": "tile"
+            },
+            {
+              "entity": "input_boolean.default_dashboard",
+              "type": "tile"
+            }
+          ],
+          "title": "Admin Settings",
+          "type": "vertical-stack"
+        }
+      ],
+      "title": "Home"
+    },
+    {
+      "cards": [],
+      "icon": "mdi:github",
+      "max_columns": 3,
+      "path": "git-sync",
+      "sections": [
+        {
+          "cards": [
+            {
+              "heading": "Repository Status",
+              "heading_style": "title",
+              "icon": "mdi:github",
+              "type": "heading"
+            },
+            {
+              "color": "cyan",
+              "entity": "sensor.ha_git_activity",
+              "grid_options": {
+                "columns": 12,
+                "rows": 1
+              },
+              "name": "Script Status",
+              "type": "tile"
+            },
+            {
+              "color": "blue",
+              "entity": "sensor.ha_git_branch",
+              "grid_options": {
+                "columns": 6,
+                "rows": 1
+              },
+              "name": "Current Branch",
+              "type": "tile"
+            },
+            {
+              "color": "green",
+              "entity": "sensor.ha_git_status",
+              "grid_options": {
+                "columns": 6,
+                "rows": 1
+              },
+              "name": "Repo State",
+              "type": "tile"
+            },
+            {
+              "color": "purple",
+              "entity": "sensor.ha_git_ahead_behind",
+              "grid_options": {
+                "columns": 6,
+                "rows": 1
+              },
+              "name": "Ahead / Behind",
+              "type": "tile"
+            },
+            {
+              "color": "amber",
+              "entity": "sensor.ha_git_local_changes",
+              "grid_options": {
+                "columns": 6,
+                "rows": 1
+              },
+              "name": "Local / Stash",
+              "type": "tile"
+            },
+            {
+              "color": "blue",
+              "entity": "script.ha_git_refresh",
+              "grid_options": {
+                "columns": 12,
+                "rows": 1
+              },
+              "hide_state": true,
+              "icon": "mdi:refresh",
+              "icon_tap_action": {
+                "action": "perform-action",
+                "perform_action": "script.ha_git_refresh"
+              },
+              "name": "Fetch & Refresh Status",
+              "tap_action": {
+                "action": "perform-action",
+                "perform_action": "script.ha_git_refresh"
+              },
+              "type": "tile"
+            },
+            {
+              "color": "cyan",
+              "entity": "input_boolean.ha_git_auto_fetch",
+              "grid_options": {
+                "columns": 12,
+                "rows": 1
+              },
+              "name": "Auto-Fetch Every 6h (Off = Manual)",
+              "type": "tile"
+            },
+            {
+              "heading": "Apply & Recovery",
+              "heading_style": "subtitle",
+              "icon": "mdi:shield-check-outline",
+              "type": "heading"
+            },
+            {
+              "color": "green",
+              "entity": "sensor.ha_git_status",
+              "grid_options": {
+                "columns": 6,
+                "rows": 1
+              },
+              "hide_state": true,
+              "icon": "mdi:check-decagram-outline",
+              "icon_tap_action": {
+                "action": "perform-action",
+                "perform_action": "homeassistant.check_config"
+              },
+              "name": "Check Config",
+              "tap_action": {
+                "action": "perform-action",
+                "perform_action": "homeassistant.check_config"
+              },
+              "type": "tile"
+            },
+            {
+              "color": "blue",
+              "entity": "script.ha_git_reload_yaml",
+              "grid_options": {
+                "columns": 6,
+                "rows": 1
+              },
+              "hide_state": true,
+              "icon": "mdi:reload",
+              "icon_tap_action": {
+                "action": "perform-action",
+                "perform_action": "script.ha_git_reload_yaml"
+              },
+              "name": "Reload YAML",
+              "tap_action": {
+                "action": "perform-action",
+                "perform_action": "script.ha_git_reload_yaml"
+              },
+              "type": "tile"
+            },
+            {
+              "color": "amber",
+              "entity": "sensor.ha_git_status",
+              "grid_options": {
+                "columns": 6,
+                "rows": 1
+              },
+              "hide_state": true,
+              "icon": "mdi:restart",
+              "icon_tap_action": {
+                "action": "perform-action",
+                "confirmation": {
+                  "text": "Restart Home Assistant Core now? (Run Check Config first!)"
+                },
+                "perform_action": "homeassistant.restart"
+              },
+              "name": "Restart HA",
+              "tap_action": {
+                "action": "perform-action",
+                "confirmation": {
+                  "text": "Restart Home Assistant Core now? (Run Check Config first!)"
+                },
+                "perform_action": "homeassistant.restart"
+              },
+              "type": "tile"
+            },
+            {
+              "color": "red",
+              "entity": "script.ha_git_rollback",
+              "grid_options": {
+                "columns": 6,
+                "rows": 1
+              },
+              "hide_state": true,
+              "icon": "mdi:backup-restore",
+              "icon_tap_action": {
+                "action": "perform-action",
+                "confirmation": {
+                  "text": "Rollback /config to your pre-pull backup snapshot?"
+                },
+                "perform_action": "script.ha_git_rollback"
+              },
+              "name": "Rollback Pull",
+              "tap_action": {
+                "action": "perform-action",
+                "confirmation": {
+                  "text": "Rollback /config to your pre-pull backup snapshot?"
+                },
+                "perform_action": "script.ha_git_rollback"
+              },
+              "type": "tile"
+            }
+          ],
+          "type": "grid"
+        },
+        {
+          "cards": [
+            {
+              "heading": "Pull & Branches",
+              "heading_style": "title",
+              "icon": "mdi:source-branch",
+              "type": "heading"
+            },
+            {
+              "entities": [
+                {
+                  "entity": "input_select.ha_git_target_branch",
+                  "name": "Target Branch"
+                }
+              ],
+              "grid_options": {
+                "columns": 12
+              },
+              "show_header_toggle": false,
+              "type": "entities"
+            },
+            {
+              "color": "green",
+              "entity": "script.ha_git_pull",
+              "grid_options": {
+                "columns": 6,
+                "rows": 1
+              },
+              "hide_state": true,
+              "icon": "mdi:source-pull",
+              "icon_tap_action": {
+                "action": "perform-action",
+                "perform_action": "script.ha_git_pull"
+              },
+              "name": "Pull Selected",
+              "tap_action": {
+                "action": "perform-action",
+                "perform_action": "script.ha_git_pull"
+              },
+              "type": "tile"
+            },
+            {
+              "color": "blue",
+              "entity": "script.ha_git_checkout",
+              "grid_options": {
+                "columns": 6,
+                "rows": 1
+              },
+              "hide_state": true,
+              "icon": "mdi:source-branch-sync",
+              "icon_tap_action": {
+                "action": "perform-action",
+                "perform_action": "script.ha_git_checkout"
+              },
+              "name": "Switch Only",
+              "tap_action": {
+                "action": "perform-action",
+                "perform_action": "script.ha_git_checkout"
+              },
+              "type": "tile"
+            },
+            {
+              "color": "amber",
+              "entity": "script.ha_git_stash",
+              "grid_options": {
+                "columns": 6,
+                "rows": 1
+              },
+              "hide_state": true,
+              "icon": "mdi:archive-arrow-down-outline",
+              "icon_tap_action": {
+                "action": "perform-action",
+                "perform_action": "script.ha_git_stash"
+              },
+              "name": "Stash Local",
+              "tap_action": {
+                "action": "perform-action",
+                "perform_action": "script.ha_git_stash"
+              },
+              "type": "tile"
+            },
+            {
+              "color": "purple",
+              "entity": "script.ha_git_stash_pop",
+              "grid_options": {
+                "columns": 6,
+                "rows": 1
+              },
+              "hide_state": true,
+              "icon": "mdi:archive-arrow-up-outline",
+              "icon_tap_action": {
+                "action": "perform-action",
+                "perform_action": "script.ha_git_stash_pop"
+              },
+              "name": "Pop Stash",
+              "tap_action": {
+                "action": "perform-action",
+                "perform_action": "script.ha_git_stash_pop"
+              },
+              "type": "tile"
+            },
+            {
+              "heading": "Create New Branch",
+              "heading_style": "subtitle",
+              "icon": "mdi:source-branch-plus",
+              "type": "heading"
+            },
+            {
+              "entities": [
+                {
+                  "entity": "input_text.ha_git_new_branch",
+                  "name": "New Branch Name"
+                }
+              ],
+              "grid_options": {
+                "columns": 12
+              },
+              "show_header_toggle": false,
+              "type": "entities"
+            },
+            {
+              "color": "blue",
+              "entity": "script.ha_git_create_branch",
+              "grid_options": {
+                "columns": 12,
+                "rows": 1
+              },
+              "hide_state": true,
+              "icon": "mdi:source-branch-plus",
+              "icon_tap_action": {
+                "action": "perform-action",
+                "perform_action": "script.ha_git_create_branch"
+              },
+              "name": "Create & Switch Branch",
+              "tap_action": {
+                "action": "perform-action",
+                "perform_action": "script.ha_git_create_branch"
+              },
+              "type": "tile"
+            }
+          ],
+          "type": "grid"
+        },
+        {
+          "cards": [
+            {
+              "heading": "Commit & Push",
+              "heading_style": "title",
+              "icon": "mdi:cloud-upload-outline",
+              "type": "heading"
+            },
+            {
+              "entities": [
+                {
+                  "entity": "input_text.ha_git_commit_message",
+                  "name": "Commit Message"
+                }
+              ],
+              "grid_options": {
+                "columns": 12
+              },
+              "show_header_toggle": false,
+              "type": "entities"
+            },
+            {
+              "activity_entity": "sensor.ha_git_activity",
+              "entity": "sensor.ha_git_status",
+              "grid_options": {
+                "columns": 12
+              },
+              "max_height": 260,
+              "title": "Changed Files",
+              "type": "custom:ha-git-files-card"
+            },
+            {
+              "color": "red",
+              "entity": "script.ha_git_discard",
+              "grid_options": {
+                "columns": 12,
+                "rows": 1
+              },
+              "hide_state": true,
+              "icon": "mdi:trash-can-outline",
+              "icon_tap_action": {
+                "action": "perform-action",
+                "confirmation": {
+                  "text": "Discard ALL uncommitted local changes to tracked HA YAML files?"
+                },
+                "perform_action": "script.ha_git_discard"
+              },
+              "name": "Discard All Local Changes",
+              "tap_action": {
+                "action": "perform-action",
+                "confirmation": {
+                  "text": "Discard ALL uncommitted local changes to tracked HA YAML files?"
+                },
+                "perform_action": "script.ha_git_discard"
+              },
+              "type": "tile"
+            }
+          ],
+          "type": "grid"
+        },
+        {
+          "cards": [
+            {
+              "heading": "Recent Commits",
+              "heading_style": "title",
+              "icon": "mdi:history",
+              "type": "heading"
+            },
+            {
+              "card_mod": {
+                "style": "ha-markdown {\n  max-height: 240px;\n  overflow-y: auto;\n  font-size: 0.88em;\n}\n"
+              },
+              "content": "{%- set commits = state_attr('sensor.ha_git_status', 'recent_commits') | default([], true) %}\n{%- set br = state_attr('sensor.ha_git_status', 'branch') | default('unknown', true) %}\n**Branch:** `{{ br }}`\n\n{%- if commits | length == 0 %}\n_Tap **Fetch & Refresh Status** to load commits._\n{%- else %}\n{% for c in commits[:8] -%}\n{%- set parts = c.split('|', 2) %}\n- `{{ parts[0] }}` {{ parts[2] | default('') }} *({{ parts[1] | default('') }})*\n{%- endfor %}\n{%- endif %}\n",
+              "grid_options": {
+                "columns": 12
+              },
+              "type": "markdown"
+            }
+          ],
+          "type": "grid"
+        },
+        {
+          "cards": [
+            {
+              "heading": "Script Log & Output",
+              "heading_style": "title",
+              "icon": "mdi:console",
+              "type": "heading"
+            },
+            {
+              "card_mod": {
+                "style": "ha-markdown {\n  max-height: 260px;\n  overflow-y: auto;\n  font-size: 0.86em;\n}\nha-markdown pre {\n  white-space: pre-wrap;\n  word-break: break-word;\n}\n"
+              },
+              "content": "{%- set phase = state_attr('sensor.ha_git_activity', 'phase') | default('idle', true) %}\n{%- set label = states('sensor.ha_git_activity') | default('Idle', true) %}\n{%- set upd = state_attr('sensor.ha_git_status', 'last_updated') | default('never', true) %}\n{%- set out = state_attr('sensor.ha_git_status', 'last_output') | default('No commands run yet.', true) %}\n{%- set logs = state_attr('sensor.ha_git_activity', 'log_entries') | default([], true) %}\n**Status:** `{{ label }}` &bull; **Updated:** {{ upd }}\n\n```text\n{{ out }}\n```\n{%- if logs | length > 0 %}\n**Recent Script Log:**\n```text\n{% for line in logs -%}\n{{ line }}\n{% endfor -%}\n```\n{%- endif %}\n",
+              "grid_options": {
+                "columns": 12
+              },
+              "type": "markdown"
+            }
+          ],
+          "type": "grid"
+        },
+        {
+          "cards": [
+            {
+              "heading": "Git Identity & SSH Key",
+              "heading_style": "title",
+              "icon": "mdi:key-variant",
+              "type": "heading"
+            },
+            {
+              "card_mod": {
+                "style": "ha-markdown {\n  font-size: 0.88em;\n}\nha-markdown pre {\n  white-space: pre-wrap;\n  word-break: break-all;\n}\n"
+              },
+              "content": "{%- set name = state_attr('sensor.ha_git_status', 'git_user_name') | default('not loaded', true) %}\n{%- set email = state_attr('sensor.ha_git_status', 'git_user_email') | default('not loaded', true) %}\n{%- set remote = state_attr('sensor.ha_git_status', 'remote_url') | default('not loaded', true) %}\n{%- set pubkey = state_attr('sensor.ha_git_status', 'ssh_public_key') | default('Tap Fetch & Refresh Status', true) %}\n**User:** `{{ name }}`\n**Email:** `{{ email }}`\n**Repo:** `{{ remote }}` (`HomeAssistant/`)\n\n**Active SSH Public Key:**\n```text\n{{ pubkey }}\n```\n",
+              "grid_options": {
+                "columns": 12
+              },
+              "type": "markdown"
+            },
+            {
+              "entities": [
+                {
+                  "entity": "input_text.ha_git_user_name",
+                  "name": "Git Username"
+                },
+                {
+                  "entity": "input_text.ha_git_user_email",
+                  "name": "Git Email"
+                }
+              ],
+              "grid_options": {
+                "columns": 12
+              },
+              "show_header_toggle": false,
+              "title": "Edit Commit Identity",
+              "type": "entities"
+            }
+          ],
+          "type": "grid"
+        }
+      ],
+      "title": "Git Sync",
+      "type": "sections"
+    }
+  ]
+}

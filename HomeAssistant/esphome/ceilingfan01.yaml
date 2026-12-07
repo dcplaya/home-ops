@@ -1,0 +1,15 @@
+substitutions:
+  device_name: ceilingfan01
+  friendly_name: "Living Room Fan/Light"
+  device_description: "Sonoff iFan04-L"
+  wifi_ssid: !secret wifissid
+  wifi_password: !secret wifipass
+  wifi_domain: !secret domain
+  api_encryption_key: !secret api_encryption_key
+
+packages:
+  ifan04:
+    url: https://github.com/dcplaya/home-ops
+    ref: main
+    files: [ESPHomeConfigs/Sonoff_iFan04-L.yaml]
+    refresh: 1d

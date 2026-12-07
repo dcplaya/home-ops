@@ -1,0 +1,24 @@
+esphome:
+  name: kaufbulb04
+
+substitutions:
+  name: kaufbulb04
+  friendly_name: "Master Bathroom Light 3"
+
+packages:
+
+  # Bulbs with 1m flash use this package:
+  # kauf.rgbww: github://KaufHA/kauf-rgbww-bulbs/kauf-bulb.yaml
+
+  # Bulbs with 4m flash use this package instead:
+  kauf.rgbww: github://KaufHA/kauf-rgbww-bulbs/config/kauf-bulb-4m.yaml
+
+
+wifi:
+  ssid: !secret wifissid
+  password: !secret wifipass
+  domain: !secret domain
+
+api:
+  encryption:
+    key: !secret api_encryption_key

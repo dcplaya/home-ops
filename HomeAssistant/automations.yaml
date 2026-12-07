@@ -1,0 +1,2457 @@
+- id: '1652065737479'
+  alias: Low battery level detection & notification for all battery sensors
+  description: ''
+  use_blueprint:
+    path: sbyx/low-battery-level-detection-notification-for-all-battery-sensors.yaml
+    input:
+      actions:
+      - service: notify.persistent_notification
+        data:
+          message: Replace or charge the battery in {{sensors}} device
+          title: '{{sensors}} Battery Is Low'
+- id: '1652386719822'
+  alias: Outdoor Lights On @ Sunset
+  description: Turn on ALL outdoor lights at sunset
+  use_blueprint:
+    path: CyanAutomation/lights_on_at_sunset.yaml
+    input:
+      target_light:
+        entity_id: light.groupoutsidelights
+      elevation_shift: 1
+      target_brightness: 5
+- id: '1652430543753'
+  alias: 'Arrive Home: Cara & Drew'
+  description: 'Arrive Home: Cara & Drew'
+  trigger:
+  - platform: zone
+    entity_id: person.cara_shultz
+    zone: zone.home
+    event: enter
+  - platform: zone
+    entity_id: person.drew_carpenter
+    zone: zone.home
+    event: enter
+  condition:
+  - condition: and
+    conditions:
+    - condition: or
+      conditions:
+      - condition: not
+        conditions:
+        - condition: zone
+          entity_id: person.cara_shultz
+          zone: zone.home
+      - condition: not
+        conditions:
+        - condition: zone
+          entity_id: person.drew_carpenter
+          zone: zone.home
+    - condition: state
+      entity_id: sun.sun
+      state: below_horizon
+  action:
+  - service: light.turn_on
+    data:
+      transition: 15
+      brightness_pct: 70
+    target:
+      entity_id:
+      - light.groupkitchenlights
+      - light.groupdiningroomlights
+      - light.grouplivingroomcanlights
+  mode: single
+- id: '1652478772996'
+  alias: Outside Lights Off @ Sunrise
+  description: ''
+  trigger:
+  - platform: sun
+    event: sunrise
+    offset: '1'
+  condition:
+  - condition: sun
+    before: sunset
+    after: sunrise
+    after_offset: '1'
+  action:
+  - data:
+      transition: 300
+    target:
+      entity_id:
+      - light.groupoutsidelights
+    action: light.turn_off
+  mode: single
+- id: '1652496975831'
+  alias: 'Departure: Cara & Drew'
+  description: No one is home. Lower temperature & turn off lights & close garage
+    door
+  trigger:
+  - platform: zone
+    entity_id: person.cara_shultz
+    zone: zone.home
+    event: leave
+  - platform: zone
+    entity_id: person.drew_carpenter
+    zone: zone.home
+    event: leave
+  condition:
+  - condition: and
+    conditions:
+    - condition: not
+      conditions:
+      - condition: zone
+        entity_id: person.cara_shultz
+        zone: zone.home
+    - condition: not
+      conditions:
+      - condition: zone
+        entity_id: person.drew_carpenter
+        zone: zone.home
+  action:
+  - delay:
+      hours: 0
+      minutes: 2
+      seconds: 0
+      milliseconds: 0
+  - parallel:
+    - service: cover.close_cover
+      data: {}
+      target:
+        entity_id:
+        - cover.garagedoor_door
+    - service: light.turn_off
+      data:
+        transition: 20
+      target:
+        entity_id:
+        - light.groupindoorlights
+    - service: climate.set_temperature
+      data:
+        temperature: 50
+      target:
+        entity_id: climate.living_room
+    - service: vacuum.start
+      data: {}
+      target:
+        entity_id: vacuum.valetudo_vacuum01
+  mode: single
+- id: '1653256712974'
+  alias: Garage - Turn Off Lights When Door Closed
+  description: ''
+  trigger:
+  - platform: state
+    entity_id:
+    - cover.garagedoor_door
+    to: closed
+  condition: []
+  action:
+  - data:
+      transition: 60
+    target:
+      entity_id:
+      - light.garagedoor_light
+      - light.groupgaragecanlights
+    action: light.turn_off
+  mode: single
+- id: '1656432952061'
+  alias: 'Washer/Dryer: Complete'
+  description: Notify that the washer or dryer is complete until garage motion or
+    acknowledged
+  triggers:
+  - trigger: state
+    entity_id:
+    - sensor.washer_machine_state
+    - sensor.dryer_machine_state
+    from: run
+    to: stop
+    for:
+      seconds: 5
+  conditions: []
+  actions:
+  - repeat:
+      sequence:
+      - action: persistent_notification.create
+        alias: Persistent Notification - Cycle Complete
+        data:
+          title: '{{ device_attr(trigger.from_state.entity_id, ''name'') }} Complete!'
+          message: '{{ device_attr(trigger.from_state.entity_id, ''name'') }} Cycle
+            Complete'
+          notification_id: notificationLaundryComplete
+      - action: notify.google_assistant_sdk
+        data:
+          message: '{{ trigger.from_state.attributes.friendly_name.split()[0] }} Cycle
+            Complete. Go get the laundry you lazy bum!'
+      - wait_for_trigger:
+        - trigger: state
+          entity_id: binary_sensor.garagedoor_motion
+          to: 'on'
+        - trigger: state
+          entity_id: input_boolean.acknowledgelaundrycomplete
+          to: 'on'
+        timeout:
+          minutes: 10
+      until:
+      - condition: or
+        conditions:
+        - condition: template
+          value_template: '{{ wait.trigger is not none }}'
+        - condition: template
+          value_template: '{{ repeat.index >= 6 }}'
+  - action: persistent_notification.dismiss
+    data:
+      notification_id: notificationLaundryComplete
+  - action: input_boolean.turn_off
+    target:
+      entity_id: input_boolean.acknowledgelaundrycomplete
+  mode: parallel
+  max: 2
+- id: '1666490278453'
+  alias: Garbage Day
+  description: Triggers Notification To Take Out Trash
+  trigger:
+  - platform: state
+    entity_id:
+    - schedule.garbage_collection
+    from: 'off'
+    to: 'on'
+    for:
+      hours: 0
+      minutes: 1
+      seconds: 0
+  condition: []
+  action:
+  - service: notify.notify
+    data:
+      title: It's Trash Night!
+      message: Don't forget to take out the trash
+  - service: notify.google_assistant_sdk
+    data:
+      message: Take out the trash, you filthy animal!
+  mode: single
+- id: '1672411476422'
+  alias: 'Valetudo: Consumables Notifcations'
+  description: Persistent notifications when the vacuum signals they need replaced
+  trigger:
+  - platform: template
+    value_template: "{{ \nstates('sensor.valetudo_vacuum01_main_brush') | int == 0
+      or\nstates('sensor.valetudo_vacuum01_main_filter') | int == 0 or\nstates('sensor.valetudo_vacuum01_right_brush')
+      | int == 0 or\nstates('sensor.valetudo_vacuum01_sensor_cleaning') | int == 0\n}}"
+  condition: []
+  action:
+  - service: notify.persistent_notification
+    data:
+      title: '{{ state_attr(''vacuum.valetudo_vacuum01'', ''friendly_name'')|title
+        }} needs attention!'
+      message: "{% set consumables = [{'sensor': 'sensor.valetudo_vacuum01_main_brush',
+        'type': 'Replacement'}, \n                      {'sensor': 'sensor.valetudo_vacuum01_main_filter',
+        'type': 'Replacement'},\n                      {'sensor': 'sensor.valetudo_vacuum01_right_brush',
+        'type': 'Replacement'},\n                      {'sensor': 'sensor.valetudo_vacuum01_sensor_cleaning',
+        'type': 'Cleaning'}]\n%} {% set trigger = 0 %}\n{% for sensor in consumables
+        %}\n  {% if is_state(sensor.sensor, trigger|string) %}\n    {% if 'sensor'
+        in state_attr(sensor.sensor, 'friendly_name')|lower %}\n    {{state_attr(sensor.sensor,
+        'friendly_name').split(' ')[0]}}s need {{sensor.type|lower}}!\n    {% else
+        %}\n      {{state_attr(sensor.sensor, 'friendly_name')|capitalize }} needs
+        {{sensor.type|lower}}!\n    {% endif %}\n  {% endif %}\n{% endfor %}"
+  mode: single
+- id: '1676915504628'
+  alias: Garage Door Status
+  description: Notify phones about the garage door
+  triggers:
+  - trigger: state
+    entity_id:
+    - cover.garagedoor_door
+    to: open
+    for:
+      seconds: 1
+  conditions: []
+  actions:
+  - repeat:
+      while:
+      - alias: Garage Door Is Open/Opening
+        condition: state
+        entity_id: cover.garagedoor_door
+        state:
+        - open
+        - opening
+      sequence:
+      - alias: Notify Both Phones
+        parallel:
+        - action: notify.mobile_app_pixel_10_pro_xl
+          data:
+            title: Garage Door Open
+            message: The garage door was opened on {{ as_timestamp(trigger.from_state.last_changed)
+              | timestamp_custom("%A %B %d at %I:%M %p") }}
+            data:
+              persistent: true
+              sticky: true
+              tag: garageDoor
+              chronometer: true
+              when: '{{ as_timestamp(trigger.from_state.last_changed) | round(0) }}'
+              actions:
+              - action: closeGarageDoor
+                title: Close Garage
+        - action: notify.mobile_app_iphone
+          data:
+            title: Garage Door Open
+            message: The garage door was opened on {{ as_timestamp(trigger.from_state.last_changed)
+              | timestamp_custom("%A %B %d at %I:%M %p") }}
+            data:
+              persistent: true
+              sticky: true
+              tag: garageDoor
+              chronometer: true
+              when: '{{ as_timestamp(trigger.from_state.last_changed) | round(0) }}'
+              actions:
+              - action: closeGarageDoor
+                title: Close Garage
+      - alias: Wait For Close Action, Cleared Notification, or Door Closed
+        wait_for_trigger:
+        - alias: Actionable Notification - Close Door From Android
+          trigger: event
+          event_type: mobile_app_notification_action
+          event_data:
+            tag: garageDoor
+            action_1_key: closeGarageDoor
+          id: closeGarageDoor
+        - alias: Actionable Notification - Close Door From iOS
+          trigger: event
+          event_type: mobile_app_notification_action
+          event_data:
+            action: closeGarageDoor
+          id: closeGarageDoor
+        - alias: Actionable Notification - Cleared
+          trigger: event
+          event_type: mobile_app_notification_cleared
+          event_data:
+            tag: garageDoor
+          id: notificationCleared
+        - alias: Garage Door Closed
+          trigger: state
+          entity_id: cover.garagedoor_door
+          to: closed
+          id: doorClosed
+      - choose:
+        - alias: Close Door Command From iOS/Android
+          conditions:
+          - condition: trigger
+            id: closeGarageDoor
+          sequence:
+          - alias: Close Garage Door
+            action: cover.close_cover
+            target:
+              entity_id: cover.garagedoor_door
+  - alias: Clear Garage Door Notification on Both Phones
+    parallel:
+    - action: notify.mobile_app_pixel_10_pro_xl
+      data:
+        message: clear_notification
+        data:
+          tag: garageDoor
+    - action: notify.mobile_app_iphone
+      data:
+        message: clear_notification
+        data:
+          tag: garageDoor
+  mode: single
+- id: '1680827008001'
+  alias: Occupancy - Master Bathroom Turn Off Lights
+  description: Turn off lights if no one is detected in master bathroom
+  triggers:
+  - entity_id:
+    - binary_sensor.ep1_master_bathroom_8d5e30_occupancy
+    from:
+    - 'on'
+    to:
+    - 'off'
+    for:
+      hours: 0
+      minutes: 2
+      seconds: 0
+    trigger: state
+  conditions:
+  - condition: state
+    entity_id: light.groupmasterbathroomlights
+    state: 'on'
+  actions:
+  - data:
+      transition: 3
+    target:
+      entity_id: light.groupmasterbathroomlights
+    action: light.turn_off
+  mode: single
+- id: '1683321033709'
+  alias: Master Bathroom Exhaust Fan
+  description: Controls master bathroom exhaust logic
+  use_blueprint:
+    path: Blackshome/bathroom-humidity-exhaust-fan.yaml
+    input:
+      trigger: sensor.derivative_master_bathroom_humidity
+      fan_switch:
+        entity_id: light.master_bathroom_fan
+      include_ha_restart: restart_enabled
+      ha_restart: 60
+      time_out: 40
+- id: '1698047547509'
+  alias: Washing Machine - Reminder To Clean Filter (iOS)
+  description: 'Reminder to clean filter
+
+    Only applies to Apple devices'
+  use_blueprint:
+    path: ReminderNotification/reminder_notification_ios.yaml
+    input:
+      boolean_trigger: binary_sensor.washing_machine_trigger_cleaning_notification
+      notify_device: b7f31aeeb326706621d110dec8167ca8
+      input_boolean: input_boolean.washing_machine_filter_notification
+      notification_title: Washing Machine - Clean Filter
+      notification_message: It's time to clean the washer drain filter
+      notification_action_taken: Cleaned
+      ask_later_wait_time: 1440
+      logbook_message_taken: Cleaned
+      optional_taken_action:
+      - service: script.washing_machine_reset_water_filter_date
+        data: {}
+- id: '1723173667572'
+  alias: Garage Door - Close If Not Home
+  description: Check every 2 seconds if the garage door is NOT closed & if we are
+    both NOT home, then issue close door command
+  trigger:
+  - platform: time_pattern
+    seconds: '10'
+  condition:
+  - alias: Garage door NOT Closed & we both are NOT home & garage door is NOT closing
+    condition: and
+    conditions:
+    - condition: not
+      conditions:
+      - condition: device
+        device_id: 34f1f095e8a166a8d86e3fc293474e78
+        domain: cover
+        entity_id: 2d936eec06761313448cfeb1bde4398c
+        type: is_closed
+      alias: Garage door is NOT closed
+    - condition: and
+      conditions:
+      - alias: Drew is NOT home
+        condition: not
+        conditions:
+        - condition: zone
+          entity_id: person.drew_carpenter
+          zone: zone.home
+      - alias: Cara is NOT home
+        condition: not
+        conditions:
+        - condition: zone
+          entity_id: person.cara_shultz
+          zone: zone.home
+      alias: (Cara is NOT home) & (Drew is NOT home)
+    - alias: Garage door is NOT closing
+      condition: not
+      conditions:
+      - condition: device
+        device_id: 34f1f095e8a166a8d86e3fc293474e78
+        domain: cover
+        entity_id: 2d936eec06761313448cfeb1bde4398c
+        type: is_closing
+  action:
+  - metadata: {}
+    data: {}
+    target:
+      device_id: 34f1f095e8a166a8d86e3fc293474e78
+    action: cover.close_cover
+  mode: single
+- id: '1724599434770'
+  alias: Vacuum - Auto Empty When Docked
+  description: Activates the empty bin command when vacuum docks
+  triggers:
+  - entity_id:
+    - vacuum.valetudo_vacuum01
+    to: docked
+    for:
+      hours: 0
+      minutes: 0
+      seconds: 30
+    trigger: state
+    from: returning
+  - entity_id:
+    - vacuum.valetudo_vacuum01
+    to: docked
+    for:
+      hours: 0
+      minutes: 0
+      seconds: 30
+    trigger: state
+    from: cleaning
+  - entity_id:
+    - vacuum.valetudo_vacuum01
+    to: docked
+    for:
+      hours: 0
+      minutes: 0
+      seconds: 30
+    trigger: state
+    from: error
+  - entity_id:
+    - vacuum.valetudo_vacuum01
+    to: docked
+    for:
+      hours: 0
+      minutes: 0
+      seconds: 30
+    trigger: state
+    from: idle
+  - entity_id:
+    - vacuum.valetudo_vacuum01
+    to: docked
+    for:
+      hours: 0
+      minutes: 0
+      seconds: 30
+    trigger: state
+    from: paused
+  conditions: []
+  actions:
+  - action: mqtt.publish
+    metadata: {}
+    data:
+      topic: valetudo/vacuum01/AutoEmptyDockManualTriggerCapability/trigger/set
+      payload: PERFORM
+  mode: single
+- id: '1738870230573'
+  alias: ESPHome Event (inwalldimmerswitch13) - Set Config Bits
+  description: Sets configuration values for the types of lights installed on this
+    switch
+  triggers:
+  - type: turned_off
+    device_id: fe0a0e257d559a93863c693edfbae88f
+    entity_id: 572c215fee0f89e1e5271ef8c55a4e74
+    domain: light
+    trigger: device
+    enabled: true
+  - event: start
+    trigger: homeassistant
+  - type: turned_on
+    device_id: fe0a0e257d559a93863c693edfbae88f
+    entity_id: b5b3537a95050caea773fd8e0945e724
+    domain: switch
+    trigger: device
+  conditions: []
+  actions:
+  - action: light.turn_on
+    data:
+      brightness_pct: 100
+    target:
+      device_id: fe0a0e257d559a93863c693edfbae88f
+    enabled: false
+  - action: switch.turn_off
+    metadata: {}
+    data: {}
+    target:
+      entity_id:
+      - switch.master_bathroom_fan_smart_lights_installed_toggle
+  mode: single
+- id: '1738870767114'
+  alias: ESPHome Event (inwalldimmerswitch13) - Toggle Master Bathroom Exhaust Fan
+  description: Toggles the master bathroom exhaust fan
+  triggers:
+  - trigger: event
+    event_type: esphome.inwalldimmerswitch13
+    event_data:
+      clickCount: '1'
+      button: main
+  conditions: []
+  actions:
+  - action: light.toggle
+    metadata: {}
+    data:
+      brightness_pct: 100
+    target:
+      entity_id:
+      - light.master_bathroom_fan
+  mode: single
+- id: '1738871149904'
+  alias: ESPHome Event (inwalldimmerswitch14) - Set Config Bits
+  description: Sets configuration values for the types of lights installed on this
+    switch
+  triggers:
+  - type: turned_off
+    device_id: 65982d09f1d5d3c918a0164795199975
+    entity_id: 49745c4f23cf9956212527b5af3e9dbb
+    domain: light
+    trigger: device
+  - event: start
+    trigger: homeassistant
+  - type: turned_off
+    device_id: 65982d09f1d5d3c918a0164795199975
+    entity_id: 312d3725e862b9d8a39ae39e854389b5
+    domain: switch
+    trigger: device
+  conditions: []
+  actions:
+  - action: light.turn_on
+    data:
+      brightness_pct: 100
+    target:
+      device_id: 65982d09f1d5d3c918a0164795199975
+  - action: switch.turn_on
+    metadata: {}
+    data: {}
+    target:
+      entity_id: switch.master_bedroom_outdoor_lights_smart_lights_installed_toggle
+  mode: single
+- id: '1738871357634'
+  alias: ESPHome Event (inwalldimmerswitch14) - Toggle Master Bedroom Outside Lights
+  description: Toggles lights outside master bedroom sliding glass door
+  triggers:
+  - trigger: event
+    event_type: esphome.inwalldimmerswitch13
+    event_data:
+      clickCount: '1'
+      button: main
+  conditions: []
+  actions:
+  - action: light.toggle
+    metadata: {}
+    data:
+      transition: 1
+      brightness_pct: 25
+    target:
+      entity_id: light.outsidegarageporch
+      device_id: 07e220982a7f6b4ffe33fcbb25f77e57
+  mode: single
+- id: '1738871559582'
+  alias: ESPHome Event (inwalldimmerswitch14) - Increase Master Bedroom Outside Lights
+    Brightness
+  description: Increases the light level for the lights outside the mater bedroom
+    sliding glass door
+  triggers:
+  - trigger: event
+    event_type: esphome.inwalldimmerswitch13
+    event_data:
+      clickCount: '1'
+      button: up
+      type: on_release
+  conditions: []
+  actions:
+  - action: light.turn_on
+    metadata: {}
+    data:
+      brightness_step_pct: 10
+    target:
+      device_id:
+      - 07e220982a7f6b4ffe33fcbb25f77e57
+      - 57e2f4f1b6ee120797f75c064b39ecad
+  mode: single
+- id: '1738871630759'
+  alias: ESPHome Event (inwalldimmerswitch14) - Decreases Master Bedroom Outside Light
+    Brightness
+  description: Decreases the light level for all lights outside the master bedroom
+    sliding glass door
+  triggers:
+  - trigger: event
+    event_type: esphome.inwalldimmerswitch14
+    event_data:
+      clickCount: '1'
+      button: down
+      type: on_release
+  conditions: []
+  actions:
+  - action: light.turn_on
+    metadata: {}
+    data:
+      brightness_step_pct: -10
+    target:
+      device_id:
+      - 57e2f4f1b6ee120797f75c064b39ecad
+      - 07e220982a7f6b4ffe33fcbb25f77e57
+  mode: single
+- id: '1738871841396'
+  alias: ESPHome Event (inwalldimmerswitch11) - Set Config Bits
+  description: Sets configuration values for the types of lights installed on this
+    switch
+  triggers:
+  - type: turned_off
+    device_id: fac2f3f11bcc2b054bb4c6abe78e9748
+    entity_id: 5bb97406d5e4db8c9e871e44f7f13f37
+    domain: light
+    trigger: device
+  - event: start
+    trigger: homeassistant
+  - type: turned_off
+    device_id: fac2f3f11bcc2b054bb4c6abe78e9748
+    entity_id: e405ccf5e24509f933c731fb120b4654
+    domain: switch
+    trigger: device
+  conditions: []
+  actions:
+  - action: light.turn_on
+    data:
+      brightness_pct: 100
+    enabled: true
+    target:
+      device_id: fac2f3f11bcc2b054bb4c6abe78e9748
+  - action: switch.turn_on
+    metadata: {}
+    data: {}
+    target:
+      entity_id: switch.bathroom_lights_smart_lights_installed_toggle
+  mode: single
+- id: '1738872107426'
+  alias: ESPHome Event (inwalldimmerswitch11) - Toggle Bathroom Lights
+  description: Toggles all lights in the bathroom
+  triggers:
+  - trigger: event
+    event_type: esphome.inwalldimmerswitch11
+    event_data:
+      clickCount: '1'
+      button: main
+  conditions: []
+  actions:
+  - action: light.toggle
+    metadata: {}
+    data:
+      transition: 1
+    target:
+      entity_id: light.groupbathroomlights
+  mode: single
+- id: '1738872134556'
+  alias: ESPHome Event (inwalldimmerswitch11) - Increase Bathroom Light Brightness
+  description: Increases the light level in the bathroom
+  triggers:
+  - trigger: event
+    event_type: esphome.inwalldimmerswitch11
+    event_data:
+      clickCount: '1'
+      button: up
+      type: on_release
+  conditions: []
+  actions:
+  - action: light.turn_on
+    metadata: {}
+    data:
+      brightness_step_pct: 10
+    target:
+      entity_id: light.groupbathroomlights
+  mode: single
+- id: '1738872209733'
+  alias: ESPHome Event (inwalldimmerswitch11) - Decreases Bathroom Light Brightness
+  description: Decreases the light level for all lights in the bathroom
+  triggers:
+  - trigger: event
+    event_type: esphome.inwalldimmerswitch11
+    event_data:
+      clickCount: '1'
+      button: down
+      type: on_release
+  conditions: []
+  actions:
+  - action: light.turn_on
+    metadata: {}
+    data:
+      brightness_step_pct: -10
+    target:
+      entity_id: light.groupbathroomlights
+  mode: single
+- id: '1738889733714'
+  alias: ESPHome Event (inwalldimmerswitch08) - Set Config Bits
+  description: Sets configuration values for the types of lights installed on this
+    switch
+  triggers:
+  - event: start
+    trigger: homeassistant
+    enabled: true
+  - type: turned_off
+    device_id: e00a3b82611f936dbceb7941d1474b26
+    entity_id: a1309eb661f769a64abb5e4d870b1475
+    domain: switch
+    trigger: device
+  conditions: []
+  actions:
+  - type: turn_on
+    device_id: e00a3b82611f936dbceb7941d1474b26
+    entity_id: a1309eb661f769a64abb5e4d870b1475
+    domain: switch
+  mode: single
+- id: '1777606464043'
+  alias: ESPHome Event (inwalldimmerswitch08) - Dimmer Event Router - Yeelight Control
+  description: Catches events from the MJ-SD01 ESPHome dimmer and routes them to a
+    smart bulb.
+  triggers:
+  - event_type: esphome.mj_sd01_button_event
+    event_data:
+      device: inwalldimmerswitch08
+    trigger: event
+  actions:
+  - choose:
+    - conditions:
+      - condition: template
+        value_template: '{{ trigger.event.data.button == ''main'' and trigger.event.data.action
+          == ''click'' }}'
+        alias: 1x Main Click
+      sequence:
+      - target:
+          entity_id: light.groupoutsidekitchenlights
+        action: light.toggle
+        data:
+          color_temp_kelvin: 5081
+    - conditions:
+      - condition: template
+        value_template: '{{ trigger.event.data.button == ''main'' and trigger.event.data.action
+          == ''double_click'' }}'
+        alias: 2x Main Click
+      sequence:
+      - target:
+          entity_id: light.groupoutsidekitchenlights
+        data:
+          brightness_pct: 100
+          transition: 0.5
+        action: light.turn_on
+    - conditions:
+      - condition: template
+        value_template: '{{ trigger.event.data.button == ''up'' and trigger.event.data.action
+          in [''click'', ''hold''] }}'
+        alias: Up Click/Hold
+      sequence:
+      - target:
+          entity_id: light.groupoutsidekitchenlights
+        data:
+          brightness_step_pct: 10
+          transition: 0.2
+        action: light.turn_on
+    - conditions:
+      - condition: template
+        value_template: '{{ trigger.event.data.button == ''up'' and trigger.event.data.action
+          == ''double_click'' }}'
+        alias: 2x Up Click
+      sequence:
+      - target:
+          entity_id: light.groupoutsidekitchenlights
+        data:
+          brightness_pct: 100
+          transition: 0.5
+        action: light.turn_on
+    - conditions:
+      - condition: template
+        value_template: '{{ trigger.event.data.button == ''down'' and trigger.event.data.action
+          in [''click'', ''hold''] }}'
+        alias: Down Click/Hold
+      sequence:
+      - target:
+          entity_id: light.groupoutsidekitchenlights
+        data:
+          brightness_step_pct: -10
+          transition: 0.2
+        action: light.turn_on
+    - conditions:
+      - condition: template
+        value_template: '{{ trigger.event.data.button == ''down'' and trigger.event.data.action
+          == ''double_click'' }}'
+        alias: 2x Down Click
+      sequence:
+      - target:
+          entity_id: light.groupoutsidekitchenlights
+        data:
+          brightness_pct: 1
+          transition: 0.5
+        action: light.turn_on
+    - conditions:
+      - condition: template
+        value_template: '{{ trigger.event.data.button == ''main'' and trigger.event.data.action
+          == ''triple_click'' }}'
+        alias: 3x Main Click
+      sequence:
+      - action: cover.toggle
+        target:
+          entity_id: cover.garagedoor_door
+        data: {}
+  mode: queued
+- id: '1777606952980'
+  alias: ESPHome Feedback (inwalldimmerswitch08) - Dimmer Feedback - Sync Yeelight
+    to Wall Switch LEDs
+  description: Pushes the Yeelight's brightness back to the ESPHome dimmer LEDs.
+  triggers:
+  - entity_id: light.groupoutsidekitchenlights
+    trigger: state
+  - entity_id: light.groupoutsidekitchenlights
+    attribute: brightness
+    trigger: state
+  actions:
+  - data:
+      ha_brightness: "{% if is_state('light.groupoutsidekitchenlights', 'on') %}\n
+        \ {{ (state_attr('light.groupoutsidekitchenlights', 'brightness') | default(0)
+        / 255 * 100) | round(0) }}\n{% else %}\n  0\n{% endif %}\n"
+    action: esphome.inwalldimmerswitch08_sync_smart_brightness
+  mode: restart
+- id: '1778129218474'
+  alias: ESPHome Event (inwalldimmerswitch06) - Dimmer Event Router - Yeelight Control
+  description: Catches events from the MJ-SD01 ESPHome dimmer and routes them to a
+    smart bulb.
+  triggers:
+  - event_type: esphome.mj_sd01_button_event
+    event_data:
+      device: inwalldimmerswitch06
+    trigger: event
+  conditions: []
+  actions:
+  - choose:
+    - conditions:
+      - condition: template
+        value_template: '{{ trigger.event.data.button == ''main'' and trigger.event.data.action
+          == ''click'' }}'
+        alias: 1x Main Click
+      sequence:
+      - target:
+          entity_id:
+          - light.groupoutsidefrontlights
+        action: light.toggle
+        data:
+          color_temp_kelvin: 5081
+    - conditions:
+      - condition: template
+        value_template: '{{ trigger.event.data.button == ''main'' and trigger.event.data.action
+          == ''double_click'' }}'
+        alias: 2x Main Click
+      sequence:
+      - target:
+          entity_id:
+          - light.groupoutsidefrontlights
+        data:
+          brightness_pct: 100
+          transition: 0.5
+        action: light.turn_on
+    - conditions:
+      - condition: template
+        value_template: '{{ trigger.event.data.button == ''up'' and trigger.event.data.action
+          in [''click'', ''hold''] }}'
+        alias: Up Click/Hold
+      sequence:
+      - target:
+          entity_id:
+          - light.groupoutsidefrontlights
+        data:
+          brightness_step_pct: 10
+          transition: 0.2
+        action: light.turn_on
+    - conditions:
+      - condition: template
+        value_template: '{{ trigger.event.data.button == ''up'' and trigger.event.data.action
+          == ''double_click'' }}'
+        alias: 2x Up Click
+      sequence:
+      - target:
+          entity_id:
+          - light.groupoutsidefrontlights
+        data:
+          brightness_pct: 100
+          transition: 0.5
+        action: light.turn_on
+    - conditions:
+      - condition: template
+        value_template: '{{ trigger.event.data.button == ''down'' and trigger.event.data.action
+          in [''click'', ''hold''] }}'
+        alias: Down Click/Hold
+      sequence:
+      - target:
+          entity_id: light.groupoutsidefrontlights
+        data:
+          brightness_step_pct: -10
+          transition: 0.2
+        action: light.turn_on
+    - conditions:
+      - condition: template
+        value_template: '{{ trigger.event.data.button == ''down'' and trigger.event.data.action
+          == ''double_click'' }}'
+        alias: 2x Double Click
+      sequence:
+      - target:
+          entity_id: light.groupoutsidefrontlights
+        data:
+          brightness_pct: 1
+          transition: 0.5
+        action: light.turn_on
+    - conditions:
+      - condition: template
+        value_template: '{{ trigger.event.data.button == ''main'' and trigger.event.data.action
+          == ''triple_click'' }}'
+        alias: 3x Main Click
+      sequence: []
+  mode: queued
+- id: '1778129644920'
+  alias: ESPHome Feedback (inwalldimmerswitch06) - Dimmer Feedback - Sync Yeelight
+    to Wall Switch LEDs
+  description: Pushes the Yeelight's brightness back to the ESPHome dimmer LEDs.
+  triggers:
+  - entity_id: light.groupoutsidefrontlights
+    trigger: state
+  - entity_id:
+    - light.groupoutsidefrontlights
+    attribute: brightness
+    trigger: state
+  conditions: []
+  actions:
+  - data:
+      ha_brightness: "{% if is_state('light.groupoutsidefrontlights', 'on') %}\n  {{
+        (state_attr('light.groupoutsidefrontlights', 'brightness') | default(0) /
+        255 * 100) | round(0) }}\n{% else %}\n  0\n{% endif %}\n"
+    action: esphome.inwalldimmerswitch06_sync_smart_brightness
+  mode: restart
+- id: '1778129837721'
+  alias: ESPHome Event (inwalldimmerswitch06) - Set Config Bits
+  description: Sets configuration values for the types of lights installed on this
+    switch
+  triggers:
+  - event: start
+    trigger: homeassistant
+    enabled: true
+  - type: turned_off
+    device_id: 170ead6649202d66b105c676ced21148
+    entity_id: 9b3e9aa49f0717fcc7c8eabac06bbc17
+    domain: switch
+    trigger: device
+  conditions: []
+  actions:
+  - type: turn_on
+    device_id: 170ead6649202d66b105c676ced21148
+    entity_id: 9b3e9aa49f0717fcc7c8eabac06bbc17
+    domain: switch
+  mode: single
+- id: '1778130411888'
+  alias: ESPHome Event (inwalldimmerswitch05) - Dimmer Event Router - Yeelight Control
+  description: Catches events from the MJ-SD01 ESPHome dimmer and routes them to a
+    smart bulb.
+  triggers:
+  - event_type: esphome.mj_sd01_button_event
+    event_data:
+      device: inwalldimmerswitch05
+    trigger: event
+  conditions: []
+  actions:
+  - choose:
+    - conditions:
+      - condition: template
+        value_template: '{{ trigger.event.data.button == ''main'' and trigger.event.data.action
+          == ''click'' }}'
+        alias: 1x Main Click
+      sequence:
+      - target:
+          entity_id:
+          - light.groupdiningroomlights
+        action: light.toggle
+        data:
+          color_temp_kelvin: 5081
+    - conditions:
+      - condition: template
+        value_template: '{{ trigger.event.data.button == ''main'' and trigger.event.data.action
+          == ''double_click'' }}'
+        alias: 2x Main Click
+      sequence:
+      - target:
+          entity_id:
+          - light.groupdiningroomlights
+        data:
+          brightness_pct: 100
+          transition: 0.5
+        action: light.turn_on
+    - conditions:
+      - condition: template
+        value_template: '{{ trigger.event.data.button == ''up'' and trigger.event.data.action
+          in [''click'', ''hold''] }}'
+        alias: Up Click/Hold
+      sequence:
+      - target:
+          entity_id:
+          - light.groupdiningroomlights
+        data:
+          brightness_step_pct: 10
+          transition: 0.2
+        action: light.turn_on
+    - conditions:
+      - condition: template
+        value_template: '{{ trigger.event.data.button == ''up'' and trigger.event.data.action
+          == ''double_click'' }}'
+        alias: 2x Up Click
+      sequence:
+      - target:
+          entity_id:
+          - light.groupdiningroomlights
+        data:
+          brightness_pct: 100
+          transition: 0.5
+        action: light.turn_on
+    - conditions:
+      - condition: template
+        value_template: '{{ trigger.event.data.button == ''down'' and trigger.event.data.action
+          in [''click'', ''hold''] }}'
+        alias: Down Click/Hold
+      sequence:
+      - target:
+          entity_id: light.groupdiningroomlights
+        data:
+          brightness_step_pct: -10
+          transition: 0.2
+        action: light.turn_on
+    - conditions:
+      - condition: template
+        value_template: '{{ trigger.event.data.button == ''down'' and trigger.event.data.action
+          == ''double_click'' }}'
+        alias: 2x Double Click
+      sequence:
+      - target:
+          entity_id: light.groupdiningroomlights
+        data:
+          brightness_pct: 1
+          transition: 0.5
+        action: light.turn_on
+    - conditions:
+      - condition: template
+        value_template: '{{ trigger.event.data.button == ''main'' and trigger.event.data.action
+          == ''triple_click'' }}'
+        alias: 3x Main Click
+      sequence: []
+  mode: queued
+- id: '1778130536524'
+  alias: ESPHome Feedback (inwalldimmerswitch05) - Dimmer Feedback - Sync Yeelight
+    to Wall Switch LEDs
+  description: Pushes the Yeelight's brightness back to the ESPHome dimmer LEDs.
+  triggers:
+  - entity_id:
+    - light.groupdiningroomlights
+    trigger: state
+  - entity_id:
+    - light.groupdiningroomlights
+    attribute: brightness
+    trigger: state
+  conditions: []
+  actions:
+  - data:
+      ha_brightness: "{% if is_state('light.groupdiningroomlights', 'on') %}\n  {{
+        (state_attr('light.groupdiningroomlights', 'brightness') | default(0) / 255
+        * 100) | round(0) }}\n{% else %}\n  0\n{% endif %}\n"
+    action: esphome.inwalldimmerswitch05_sync_smart_brightness
+  mode: restart
+- id: '1778130633171'
+  alias: ESPHome Event (inwalldimmerswitch05) - Set Config Bits
+  description: Sets configuration values for the types of lights installed on this
+    switch
+  triggers:
+  - event: start
+    trigger: homeassistant
+    enabled: true
+  - type: turned_on
+    device_id: af33d51b7c284173031d0466933dd308
+    entity_id: 05e3467f663a3695f297673f440e862a
+    domain: switch
+    trigger: device
+  conditions: []
+  actions:
+  - type: turn_off
+    device_id: af33d51b7c284173031d0466933dd308
+    entity_id: 05e3467f663a3695f297673f440e862a
+    domain: switch
+  mode: single
+- id: '1778131381037'
+  alias: ESPHome Event (inwalldimmerswitch04) - Set Config Bits
+  description: Sets configuration values for the types of lights installed on this
+    switch
+  triggers:
+  - event: start
+    trigger: homeassistant
+    enabled: true
+  - type: turned_on
+    device_id: 5a78cb634b682bc05aef4eaab4cdb16f
+    entity_id: 8926481cd52698b1e13fc91b5c5062f6
+    domain: switch
+    trigger: device
+  conditions: []
+  actions:
+  - type: turn_off
+    device_id: 5a78cb634b682bc05aef4eaab4cdb16f
+    entity_id: 8926481cd52698b1e13fc91b5c5062f6
+    domain: switch
+  mode: single
+- id: '1778131404024'
+  alias: ESPHome Feedback (inwalldimmerswitch04) - Dimmer Feedback - Sync Yeelight
+    to Wall Switch LEDs
+  description: Pushes the Yeelight's brightness back to the ESPHome dimmer LEDs.
+  triggers:
+  - entity_id:
+    - light.groupsouthbedroomlights
+    trigger: state
+  - entity_id:
+    - light.groupsouthbedroomlights
+    attribute: brightness
+    trigger: state
+  conditions: []
+  actions:
+  - data:
+      ha_brightness: "{% if is_state('light.groupsouthbedroomlights', 'on') %}\n  {{
+        (state_attr('light.groupsouthbedroomlights', 'brightness') | default(0) /
+        255 * 100) | round(0) }}\n{% else %}\n  0\n{% endif %}\n"
+    action: esphome.inwalldimmerswitch04_sync_smart_brightness
+  mode: restart
+- id: '1778131433024'
+  alias: ESPHome Event (inwalldimmerswitch04) - Dimmer Event Router - Yeelight Control
+  description: Catches events from the MJ-SD01 ESPHome dimmer and routes them to a
+    smart bulb.
+  triggers:
+  - event_type: esphome.mj_sd01_button_event
+    event_data:
+      device: inwalldimmerswitch04
+    trigger: event
+  conditions: []
+  actions:
+  - choose:
+    - conditions:
+      - condition: template
+        value_template: '{{ trigger.event.data.button == ''main'' and trigger.event.data.action
+          == ''click'' }}'
+        alias: 1x Main Click
+      sequence:
+      - target:
+          entity_id:
+          - light.groupsouthbedroomlights
+        action: light.toggle
+        data:
+          color_temp_kelvin: 5081
+    - conditions:
+      - condition: template
+        value_template: '{{ trigger.event.data.button == ''main'' and trigger.event.data.action
+          == ''double_click'' }}'
+        alias: 2x Main Click
+      sequence:
+      - target:
+          entity_id:
+          - light.groupsouthbedroomlights
+        data:
+          brightness_pct: 100
+          transition: 0.5
+        action: light.turn_on
+    - conditions:
+      - condition: template
+        value_template: '{{ trigger.event.data.button == ''up'' and trigger.event.data.action
+          in [''click'', ''hold''] }}'
+        alias: Up Click/Hold
+      sequence:
+      - target:
+          entity_id:
+          - light.groupsouthbedroomlights
+        data:
+          brightness_step_pct: 10
+          transition: 0.2
+        action: light.turn_on
+    - conditions:
+      - condition: template
+        value_template: '{{ trigger.event.data.button == ''up'' and trigger.event.data.action
+          == ''double_click'' }}'
+        alias: 2x Up Click
+      sequence:
+      - target:
+          entity_id:
+          - light.groupsouthbedroomlights
+        data:
+          brightness_pct: 100
+          transition: 0.5
+        action: light.turn_on
+    - conditions:
+      - condition: template
+        value_template: '{{ trigger.event.data.button == ''down'' and trigger.event.data.action
+          in [''click'', ''hold''] }}'
+        alias: Down Click/Hold
+      sequence:
+      - target:
+          entity_id: light.groupsouthbedroomlights
+        data:
+          brightness_step_pct: -10
+          transition: 0.2
+        action: light.turn_on
+    - conditions:
+      - condition: template
+        value_template: '{{ trigger.event.data.button == ''down'' and trigger.event.data.action
+          == ''double_click'' }}'
+        alias: 2x Double Click
+      sequence:
+      - target:
+          entity_id: light.groupsouthbedroomlights
+        data:
+          brightness_pct: 1
+          transition: 0.5
+        action: light.turn_on
+    - conditions:
+      - condition: template
+        value_template: '{{ trigger.event.data.button == ''main'' and trigger.event.data.action
+          == ''triple_click'' }}'
+        alias: 3x Main Click
+      sequence: []
+  mode: queued
+- id: '1778131689200'
+  alias: ESPHome Event (inwalldimmerswitch03) - Set Config Bits
+  description: Sets configuration values for the types of lights installed on this
+    switch
+  triggers:
+  - event: start
+    trigger: homeassistant
+    enabled: true
+  - type: turned_off
+    device_id: bd66f89351cad212959a54ad87e0bc9e
+    entity_id: abbd4510e8167b1da664264b38755e69
+    domain: switch
+    trigger: device
+  conditions: []
+  actions:
+  - type: turn_on
+    device_id: bd66f89351cad212959a54ad87e0bc9e
+    entity_id: abbd4510e8167b1da664264b38755e69
+    domain: switch
+  mode: single
+- id: '1778131706293'
+  alias: ESPHome Feedback (inwalldimmerswitch03) - Dimmer Feedback - Sync Yeelight
+    to Wall Switch LEDs
+  description: Pushes the Yeelight's brightness back to the ESPHome dimmer LEDs.
+  triggers:
+  - entity_id:
+    - light.groupmasterbedroomlights
+    trigger: state
+  - entity_id:
+    - light.groupmasterbedroomlights
+    attribute: brightness
+    trigger: state
+  conditions: []
+  actions:
+  - data:
+      ha_brightness: "{% if is_state('light.groupmasterbedroomlights', 'on') %}\n
+        \ {{ (state_attr('light.groupmasterbedroomlights', 'brightness') | default(0)
+        / 255 * 100) | round(0) }}\n{% else %}\n  0\n{% endif %}\n"
+    action: esphome.inwalldimmerswitch03_sync_smart_brightness
+  mode: restart
+- id: '1778131735096'
+  alias: ESPHome Event (inwalldimmerswitch03) - Dimmer Event Router - Yeelight Control
+  description: Catches events from the MJ-SD01 ESPHome dimmer and routes them to a
+    smart bulb.
+  triggers:
+  - event_type: esphome.mj_sd01_button_event
+    event_data:
+      device: inwalldimmerswitch03
+    trigger: event
+  conditions: []
+  actions:
+  - choose:
+    - conditions:
+      - condition: template
+        value_template: '{{ trigger.event.data.button == ''main'' and trigger.event.data.action
+          == ''click'' }}'
+        alias: 1x Main Click
+      sequence:
+      - target:
+          entity_id:
+          - light.groupmasterbedroomlights
+        action: light.toggle
+        data:
+          color_temp_kelvin: 5081
+    - conditions:
+      - condition: template
+        value_template: '{{ trigger.event.data.button == ''main'' and trigger.event.data.action
+          == ''double_click'' }}'
+        alias: 2x Main Click
+      sequence:
+      - target:
+          entity_id:
+          - light.groupmasterbedroomlights
+        data:
+          brightness_pct: 100
+          transition: 0.5
+        action: light.turn_on
+    - conditions:
+      - condition: template
+        value_template: '{{ trigger.event.data.button == ''up'' and trigger.event.data.action
+          in [''click'', ''hold''] }}'
+        alias: Up Click/Hold
+      sequence:
+      - target:
+          entity_id:
+          - light.groupmasterbedroomlights
+        data:
+          brightness_step_pct: 10
+          transition: 0.2
+        action: light.turn_on
+    - conditions:
+      - condition: template
+        value_template: '{{ trigger.event.data.button == ''up'' and trigger.event.data.action
+          == ''double_click'' }}'
+        alias: 2x Up Click
+      sequence:
+      - target:
+          entity_id:
+          - light.groupmasterbedroomlights
+        data:
+          brightness_pct: 100
+          transition: 0.5
+        action: light.turn_on
+    - conditions:
+      - condition: template
+        value_template: '{{ trigger.event.data.button == ''down'' and trigger.event.data.action
+          in [''click'', ''hold''] }}'
+        alias: Down Click/Hold
+      sequence:
+      - target:
+          entity_id: light.groupmasterbedroomlights
+        data:
+          brightness_step_pct: -10
+          transition: 0.2
+        action: light.turn_on
+    - conditions:
+      - condition: template
+        value_template: '{{ trigger.event.data.button == ''down'' and trigger.event.data.action
+          == ''double_click'' }}'
+        alias: 2x Double Click
+      sequence:
+      - target:
+          entity_id: light.groupmasterbedroomlights
+        data:
+          brightness_pct: 1
+          transition: 0.5
+        action: light.turn_on
+    - conditions:
+      - condition: template
+        value_template: '{{ trigger.event.data.button == ''main'' and trigger.event.data.action
+          == ''triple_click'' }}'
+        alias: 3x Main Click
+      sequence: []
+  mode: queued
+- id: '1778211957536'
+  alias: ESPHome Event (inwalldimmerswitch12) - Set Config Bits
+  description: Sets configuration values for the types of lights installed on this
+    switch
+  triggers:
+  - event: start
+    trigger: homeassistant
+    enabled: true
+  - type: turned_off
+    device_id: aac54a1b7079947384ba40bd6beed1bc
+    entity_id: d17f8148aeda9130966a44d028487280
+    domain: switch
+    trigger: device
+  conditions: []
+  actions:
+  - type: turn_on
+    device_id: aac54a1b7079947384ba40bd6beed1bc
+    entity_id: d17f8148aeda9130966a44d028487280
+    domain: switch
+  mode: single
+- id: '1778211975443'
+  alias: ESPHome Feedback (inwalldimmerswitch12) - Dimmer Feedback - Sync Yeelight
+    to Wall Switch LEDs
+  description: Pushes the Yeelight's brightness back to the ESPHome dimmer LEDs.
+  triggers:
+  - entity_id:
+    - light.groupmasterbathroomlights
+    trigger: state
+  - entity_id: light.groupmasterbathroomlights
+    attribute: brightness
+    trigger: state
+  conditions: []
+  actions:
+  - data:
+      ha_brightness: "{% if is_state('light.groupmasterbathroomlights', 'on') %}\n
+        \ {{ (state_attr('light.groupmasterbathroomlights', 'brightness') | default(0)
+        / 255 * 100) | round(0) }}\n{% else %}\n  0\n{% endif %}\n"
+    action: esphome.inwalldimmerswitch12_sync_smart_brightness
+  mode: restart
+- id: '1778211991939'
+  alias: ESPHome Event (inwalldimmerswitch12) - Dimmer Event Router - Yeelight Control
+  description: Catches events from the MJ-SD01 ESPHome dimmer and routes them to a
+    smart bulb.
+  triggers:
+  - event_type: esphome.mj_sd01_button_event
+    event_data:
+      device: inwalldimmerswitch12
+    trigger: event
+  conditions: []
+  actions:
+  - choose:
+    - conditions:
+      - condition: template
+        value_template: '{{ trigger.event.data.button == ''main'' and trigger.event.data.action
+          == ''click'' }}'
+        alias: 1x Main Click
+      sequence:
+      - target:
+          entity_id:
+          - light.groupmasterbathroomlights
+        action: light.toggle
+        data:
+          color_temp_kelvin: 5081
+    - conditions:
+      - condition: template
+        value_template: '{{ trigger.event.data.button == ''main'' and trigger.event.data.action
+          == ''double_click'' }}'
+        alias: 2x Main Click
+      sequence:
+      - target:
+          entity_id: light.groupmasterbathroomlights
+        data:
+          brightness_pct: 100
+          transition: 0.5
+        action: light.turn_on
+    - conditions:
+      - condition: template
+        value_template: '{{ trigger.event.data.button == ''up'' and trigger.event.data.action
+          in [''click'', ''hold''] }}'
+        alias: Up Click/Hold
+      sequence:
+      - target:
+          entity_id: light.groupmasterbathroomlights
+        data:
+          brightness_step_pct: 10
+          transition: 0.2
+        action: light.turn_on
+    - conditions:
+      - condition: template
+        value_template: '{{ trigger.event.data.button == ''up'' and trigger.event.data.action
+          == ''double_click'' }}'
+        alias: 2x Up Click
+      sequence:
+      - target:
+          entity_id: light.groupmasterbathroomlights
+        data:
+          brightness_pct: 100
+          transition: 0.5
+        action: light.turn_on
+    - conditions:
+      - condition: template
+        value_template: '{{ trigger.event.data.button == ''down'' and trigger.event.data.action
+          in [''click'', ''hold''] }}'
+        alias: Down Click/Hold
+      sequence:
+      - target:
+          entity_id: light.groupmasterbathroomlights
+        data:
+          brightness_step_pct: -10
+          transition: 0.2
+        action: light.turn_on
+    - conditions:
+      - condition: template
+        value_template: '{{ trigger.event.data.button == ''down'' and trigger.event.data.action
+          == ''double_click'' }}'
+        alias: 2x Down Click
+      sequence:
+      - target:
+          entity_id: light.groupmasterbathroomlights
+        data:
+          brightness_pct: 1
+          transition: 0.5
+        action: light.turn_on
+    - conditions:
+      - condition: template
+        value_template: '{{ trigger.event.data.button == ''main'' and trigger.event.data.action
+          == ''triple_click'' }}'
+        alias: 3x Main Click
+      sequence: []
+  mode: queued
+- id: '1778469202992'
+  alias: 'Tahoe Light Group: Weather & Solar Control'
+  description: Targets lights based on South Lake Tahoe sun position and weather.
+  triggers:
+  - value_template: '{{ state_attr(''sun.sun'', ''elevation'') < 0 }}
+
+      '
+    id: turn_on
+    trigger: template
+    alias: Sun Elevation < 0
+  - value_template: '{{ state_attr(''sun.sun'', ''elevation'') > 0 }}
+
+      '
+    id: turn_off
+    trigger: template
+    alias: Sun Elevation > 0
+  - entity_id: weather.home
+    id: weather_change
+    trigger: state
+  actions:
+  - choose:
+    - conditions:
+      - or:
+        - condition: trigger
+          id: turn_on
+        - condition: and
+          conditions:
+          - condition: trigger
+            id: weather_change
+          - condition: state
+            entity_id: weather.home
+            state:
+            - rainy
+            - snowy
+            - lightning
+            - pouring
+      sequence:
+      - target:
+          entity_id: light.light_group_tahoe_outside_lights
+        action: light.turn_on
+        data: {}
+    - conditions:
+      - and:
+        - condition: state
+          entity_id: weather.home
+          state: sunny
+        - condition: template
+          value_template: '{{ state_attr(''sun.sun'', ''elevation'') > 0 }}'
+      sequence:
+      - target:
+          entity_id: light.light_group_tahoe_outside_lights
+        action: light.turn_off
+        data: {}
+- id: '1779166520755'
+  alias: ESPHome Event (inwalldimmerswitch02) - Set Config Bits
+  description: Sets configuration values for the types of lights installed on this
+    switch
+  triggers:
+  - event: start
+    trigger: homeassistant
+    enabled: true
+  - type: turned_on
+    device_id: cee5ab6cbf47cb46e5f22d1e0156c414
+    entity_id: 0463b4a02187453dd0371eb906d995e5
+    domain: switch
+    trigger: device
+  conditions: []
+  actions:
+  - type: turn_off
+    device_id: cee5ab6cbf47cb46e5f22d1e0156c414
+    entity_id: 0463b4a02187453dd0371eb906d995e5
+    domain: switch
+  mode: single
+- id: '1779166558463'
+  alias: ESPHome Feedback (inwalldimmerswitch02) - Dimmer Feedback - Sync Yeelight
+    to Wall Switch LEDs
+  description: Pushes the Yeelight's brightness back to the ESPHome dimmer LEDs.
+  triggers:
+  - entity_id:
+    - light.groupkitchenlights
+    trigger: state
+  - entity_id:
+    - light.groupkitchenlights
+    attribute: brightness
+    trigger: state
+  conditions: []
+  actions:
+  - data:
+      ha_brightness: "{% if is_state('light.groupkitchenlights', 'on') %}\n  {{ (state_attr('light.groupkitchenlights',
+        'brightness') | default(0) / 255 * 100) | round(0) }}\n{% else %}\n  0\n{%
+        endif %}\n"
+    action: esphome.inwalldimmerswitch02_sync_smart_brightness
+  mode: restart
+- id: '1779166576245'
+  alias: ESPHome Event (inwalldimmerswitch02) - Dimmer Event Router - Yeelight Control
+  description: Catches events from the MJ-SD01 ESPHome dimmer and routes them to a
+    smart bulb.
+  triggers:
+  - event_type: esphome.mj_sd01_button_event
+    event_data:
+      device: inwalldimmerswitch02
+    trigger: event
+  conditions: []
+  actions:
+  - choose:
+    - conditions:
+      - condition: template
+        value_template: '{{ trigger.event.data.button == ''main'' and trigger.event.data.action
+          == ''click'' }}'
+        alias: 1x Main Click
+      sequence:
+      - target:
+          entity_id:
+          - light.groupkitchenlights
+        action: light.toggle
+        data:
+          color_temp_kelvin: 5081
+    - conditions:
+      - condition: template
+        value_template: '{{ trigger.event.data.button == ''main'' and trigger.event.data.action
+          == ''double_click'' }}'
+        alias: 2x Main Click
+      sequence:
+      - target:
+          entity_id: light.groupkitchenlights
+        data:
+          brightness_pct: 100
+          transition: 0.5
+        action: light.turn_on
+    - conditions:
+      - condition: template
+        value_template: '{{ trigger.event.data.button == ''up'' and trigger.event.data.action
+          in [''click'', ''hold''] }}'
+        alias: Up Click/Hold
+      sequence:
+      - target:
+          entity_id: light.groupkitchenlights
+        data:
+          brightness_step_pct: 10
+          transition: 0.2
+        action: light.turn_on
+    - conditions:
+      - condition: template
+        value_template: '{{ trigger.event.data.button == ''up'' and trigger.event.data.action
+          == ''double_click'' }}'
+        alias: 2x Up Click
+      sequence:
+      - target:
+          entity_id: light.groupkitchenlights
+        data:
+          brightness_pct: 100
+          transition: 0.5
+        action: light.turn_on
+    - conditions:
+      - condition: template
+        value_template: '{{ trigger.event.data.button == ''down'' and trigger.event.data.action
+          in [''click'', ''hold''] }}'
+        alias: Down Click/Hold
+      sequence:
+      - target:
+          entity_id: light.groupkitchenlights
+        data:
+          brightness_step_pct: -10
+          transition: 0.2
+        action: light.turn_on
+    - conditions:
+      - condition: template
+        value_template: '{{ trigger.event.data.button == ''down'' and trigger.event.data.action
+          == ''double_click'' }}'
+        alias: 2x Down Click
+      sequence:
+      - target:
+          entity_id: light.groupkitchenlights
+        data:
+          brightness_pct: 1
+          transition: 0.5
+        action: light.turn_on
+    - conditions:
+      - condition: template
+        value_template: '{{ trigger.event.data.button == ''main'' and trigger.event.data.action
+          == ''triple_click'' }}'
+        alias: 3x Main Click
+      sequence: []
+  mode: queued
+- id: '1779249465618'
+  alias: ESPHome Event (inwalldimmerswitch01) - Set Config Bits
+  description: Sets configuration values for the types of lights installed on this
+    switch
+  triggers:
+  - event: start
+    trigger: homeassistant
+    enabled: true
+  - type: turned_on
+    device_id: e957427a798fddccc8328120330fb85d
+    entity_id: 42a3105d26958389a9eac7013f2146e4
+    domain: switch
+    trigger: device
+  conditions: []
+  actions:
+  - type: turn_off
+    device_id: e957427a798fddccc8328120330fb85d
+    entity_id: 42a3105d26958389a9eac7013f2146e4
+    domain: switch
+  mode: single
+- id: '1779249491167'
+  alias: ESPHome Feedback (inwalldimmerswitch01) - Dimmer Feedback - Sync Yeelight
+    to Wall Switch LEDs
+  description: Pushes the Yeelight's brightness back to the ESPHome dimmer LEDs.
+  triggers:
+  - entity_id:
+    - light.groupnorthbedroomlights
+    trigger: state
+  - entity_id:
+    - light.groupnorthbedroomlights
+    trigger: state
+  conditions: []
+  actions:
+  - data:
+      ha_brightness: "{% if is_state('light.groupnorthbedroomlights', 'on') %}\n  {{
+        (state_attr('light.groupnorthbedroomlights', 'brightness') | default(0) /
+        255 * 100) | round(0) }}\n{% else %}\n  0\n{% endif %}\n"
+    action: esphome.inwalldimmerswitch01_sync_smart_brightness
+  mode: restart
+- id: '1779249507824'
+  alias: ESPHome Event (inwalldimmerswitch01) - Dimmer Event Router - Yeelight Control
+  description: Catches events from the MJ-SD01 ESPHome dimmer and routes them to a
+    smart bulb.
+  triggers:
+  - event_type: esphome.mj_sd01_button_event
+    event_data:
+      device: inwalldimmerswitch01
+    trigger: event
+  conditions: []
+  actions:
+  - choose:
+    - conditions:
+      - condition: template
+        value_template: '{{ trigger.event.data.button == ''main'' and trigger.event.data.action
+          == ''click'' }}'
+        alias: 1x Main Click
+      sequence:
+      - target:
+          entity_id:
+          - light.groupnorthbedroomlights
+        action: light.toggle
+        data:
+          color_temp_kelvin: 5081
+    - conditions:
+      - condition: template
+        value_template: '{{ trigger.event.data.button == ''main'' and trigger.event.data.action
+          == ''double_click'' }}'
+        alias: 2x Main Click
+      sequence:
+      - target:
+          entity_id: light.groupnorthbedroomlights
+        data:
+          brightness_pct: 100
+          transition: 0.5
+        action: light.turn_on
+    - conditions:
+      - condition: template
+        value_template: '{{ trigger.event.data.button == ''up'' and trigger.event.data.action
+          in [''click'', ''hold''] }}'
+        alias: Up Click/Hold
+      sequence:
+      - target:
+          entity_id: light.groupnorthbedroomlights
+        data:
+          brightness_step_pct: 10
+          transition: 0.2
+        action: light.turn_on
+    - conditions:
+      - condition: template
+        value_template: '{{ trigger.event.data.button == ''up'' and trigger.event.data.action
+          == ''double_click'' }}'
+        alias: 2x Up Click
+      sequence:
+      - target:
+          entity_id: light.groupnorthbedroomlights
+        data:
+          brightness_pct: 100
+          transition: 0.5
+        action: light.turn_on
+    - conditions:
+      - condition: template
+        value_template: '{{ trigger.event.data.button == ''down'' and trigger.event.data.action
+          in [''click'', ''hold''] }}'
+        alias: Down Click/Hold
+      sequence:
+      - target:
+          entity_id: light.groupnorthbedroomlights
+        data:
+          brightness_step_pct: -10
+          transition: 0.2
+        action: light.turn_on
+    - conditions:
+      - condition: template
+        value_template: '{{ trigger.event.data.button == ''down'' and trigger.event.data.action
+          == ''double_click'' }}'
+        alias: 2x Down Click
+      sequence:
+      - target:
+          entity_id: light.groupnorthbedroomlights
+        data:
+          brightness_pct: 1
+          transition: 0.5
+        action: light.turn_on
+    - conditions:
+      - condition: template
+        value_template: '{{ trigger.event.data.button == ''main'' and trigger.event.data.action
+          == ''triple_click'' }}'
+        alias: 3x Main Click
+      sequence: []
+  mode: queued
+- id: '1779333043744'
+  alias: ESPHome Event (inwalldimmerswitch07) - Set Config Bits
+  description: Sets configuration values for the types of lights installed on this
+    switch
+  triggers:
+  - event: start
+    trigger: homeassistant
+    enabled: true
+  - type: turned_off
+    device_id: 16651f8adf5f70b437f82f6b5b5f1c07
+    entity_id: f17fb78db4b7d2e62135d11a63a01703
+    domain: switch
+    trigger: device
+  conditions: []
+  actions:
+  - type: turn_on
+    device_id: 16651f8adf5f70b437f82f6b5b5f1c07
+    entity_id: f17fb78db4b7d2e62135d11a63a01703
+    domain: switch
+  mode: single
+- id: '1779333068198'
+  alias: ESPHome Feedback (inwalldimmerswitch07) - Dimmer Feedback - Sync fan speed
+    to Wall Switch LEDs
+  description: Pushes the fan speed's brightness back to the ESPHome dimmer LEDs.
+  triggers:
+  - entity_id:
+    - fan.living_room_fan_light_fan
+    trigger: state
+  - entity_id:
+    - fan.living_room_fan_light_fan
+    trigger: state
+    attribute: percentage
+  conditions: []
+  actions:
+  - data:
+      ha_brightness: "{% if is_state('fan.living_room_fan_light_fan', 'on') %}\n  {{
+        (state_attr('fan.living_room_fan_light_fan', 'percentage') | default(0)) |
+        round(0) }}\n{% else %}\n  0\n{% endif %}\n"
+    action: esphome.inwalldimmerswitch07_sync_smart_brightness
+  mode: restart
+- id: '1779333295526'
+  alias: ESPHome Event (inwalldimmerswitch07) - Dimmer Event Router - Fan/Light Control
+  description: Catches events from the MJ-SD01 ESPHome dimmer and routes them to a
+    fan & light
+  triggers:
+  - event_type: esphome.mj_sd01_button_event
+    event_data:
+      device: inwalldimmerswitch07
+    trigger: event
+  conditions: []
+  actions:
+  - choose:
+    - conditions:
+      - condition: template
+        value_template: '{{ trigger.event.data.button == ''main'' and trigger.event.data.action
+          == ''click'' }}'
+        alias: 1x Main Click
+      sequence:
+      - target:
+          entity_id:
+          - light.living_room_fan_light_light
+        action: light.toggle
+        data:
+          color_temp_kelvin: 5081
+    - conditions:
+      - condition: template
+        value_template: '{{ trigger.event.data.button == ''main'' and trigger.event.data.action
+          == ''double_click'' }}'
+        alias: 2x Main Click
+      sequence:
+      - target:
+          entity_id:
+          - light.living_room_fan_light_light
+        data:
+          brightness_pct: 100
+          transition: 0.5
+        action: light.turn_on
+    - conditions:
+      - condition: template
+        value_template: '{{ trigger.event.data.button == ''up'' and trigger.event.data.action
+          in [''click'', ''hold''] }}'
+        alias: Up Click/Hold
+      sequence:
+      - action: fan.increase_speed
+        data: {}
+        target:
+          device_id: 0504e925ec1b20c27f94a700255cc2c0
+    - conditions:
+      - condition: template
+        value_template: '{{ trigger.event.data.button == ''up'' and trigger.event.data.action
+          == ''double_click'' }}'
+        alias: 2x Up Click
+      sequence:
+      - target:
+          entity_id:
+          - light.groupoutsidefrontlights
+        data:
+          brightness_pct: 100
+          transition: 0.5
+        action: light.turn_on
+        enabled: false
+    - conditions:
+      - condition: template
+        value_template: '{{ trigger.event.data.button == ''down'' and trigger.event.data.action
+          in [''click'', ''hold''] }}'
+        alias: Down Click/Hold
+      sequence:
+      - action: fan.decrease_speed
+        data: {}
+        target:
+          device_id: 0504e925ec1b20c27f94a700255cc2c0
+    - conditions:
+      - condition: template
+        value_template: '{{ trigger.event.data.button == ''down'' and trigger.event.data.action
+          == ''double_click'' }}'
+        alias: 2x Double Click
+      sequence:
+      - target:
+          entity_id: light.groupoutsidefrontlights
+        data:
+          brightness_pct: 1
+          transition: 0.5
+        action: light.turn_on
+        enabled: false
+    - conditions:
+      - condition: template
+        value_template: '{{ trigger.event.data.button == ''main'' and trigger.event.data.action
+          == ''triple_click'' }}'
+        alias: 3x Main Click
+      sequence: []
+  mode: queued
+- id: '1779334557388'
+  alias: ESPHome Event (inwalldimmerswitch09) - Set Config Bits
+  description: Sets configuration values for the types of lights installed on this
+    switch
+  triggers:
+  - event: start
+    trigger: homeassistant
+    enabled: true
+  - type: turned_on
+    device_id: d4bd8e93bf1c671265ec01a3a02685d3
+    entity_id: a70fdfd93a733fc127eedd378e355d2f
+    domain: switch
+    trigger: device
+  conditions: []
+  actions:
+  - type: turn_off
+    device_id: d4bd8e93bf1c671265ec01a3a02685d3
+    entity_id: a70fdfd93a733fc127eedd378e355d2f
+    domain: switch
+  mode: single
+- id: '1779334575885'
+  alias: ESPHome Feedback (inwalldimmerswitch09) - Dimmer Feedback - Sync Yeelight
+    to Wall Switch LEDs
+  description: Pushes the Yeelight's brightness back to the ESPHome dimmer LEDs.
+  triggers:
+  - entity_id:
+    - light.groupkitchenlights
+    trigger: state
+  - entity_id:
+    - light.groupkitchenlights
+    attribute: brightness
+    trigger: state
+  conditions: []
+  actions:
+  - data:
+      ha_brightness: "{% if is_state('light.groupkitchenlights', 'on') %}\n  {{ (state_attr('light.groupkitchenlights',
+        'brightness') | default(0) / 255 * 100) | round(0) }}\n{% else %}\n  0\n{%
+        endif %}\n"
+    action: esphome.inwalldimmerswitch09_sync_smart_brightness
+  mode: restart
+- id: '1779334628842'
+  alias: ESPHome Event (inwalldimmerswitch09) - Dimmer Event Router - Yeelight Control
+  description: Catches events from the MJ-SD01 ESPHome dimmer and routes them to a
+    smart bulb.
+  triggers:
+  - event_type: esphome.mj_sd01_button_event
+    event_data:
+      device: inwalldimmerswitch09
+    trigger: event
+  conditions: []
+  actions:
+  - choose:
+    - conditions:
+      - condition: template
+        value_template: '{{ trigger.event.data.button == ''main'' and trigger.event.data.action
+          == ''click'' }}'
+        alias: 1x Main Click
+      sequence:
+      - target:
+          entity_id:
+          - light.groupkitchenlights
+        action: light.toggle
+        data:
+          color_temp_kelvin: 5081
+    - conditions:
+      - condition: template
+        value_template: '{{ trigger.event.data.button == ''main'' and trigger.event.data.action
+          == ''double_click'' }}'
+        alias: 2x Main Click
+      sequence:
+      - target:
+          entity_id:
+          - light.groupkitchenlights
+        data:
+          brightness_pct: 100
+          transition: 0.5
+        action: light.turn_on
+    - conditions:
+      - condition: template
+        value_template: '{{ trigger.event.data.button == ''up'' and trigger.event.data.action
+          in [''click'', ''hold''] }}'
+        alias: Up Click/Hold
+      sequence:
+      - target:
+          entity_id:
+          - light.groupkitchenlights
+        data:
+          brightness_step_pct: 10
+          transition: 0.2
+        action: light.turn_on
+    - conditions:
+      - condition: template
+        value_template: '{{ trigger.event.data.button == ''up'' and trigger.event.data.action
+          == ''double_click'' }}'
+        alias: 2x Up Click
+      sequence:
+      - target:
+          entity_id:
+          - light.groupkitchenlights
+        data:
+          brightness_pct: 100
+          transition: 0.5
+        action: light.turn_on
+    - conditions:
+      - condition: template
+        value_template: '{{ trigger.event.data.button == ''down'' and trigger.event.data.action
+          in [''click'', ''hold''] }}'
+        alias: Down Click/Hold
+      sequence:
+      - target:
+          entity_id: light.groupkitchenlights
+        data:
+          brightness_step_pct: -10
+          transition: 0.2
+        action: light.turn_on
+    - conditions:
+      - condition: template
+        value_template: '{{ trigger.event.data.button == ''down'' and trigger.event.data.action
+          == ''double_click'' }}'
+        alias: 2x Double Click
+      sequence:
+      - target:
+          entity_id: light.groupkitchenlights
+        data:
+          brightness_pct: 1
+          transition: 0.5
+        action: light.turn_on
+    - conditions:
+      - condition: template
+        value_template: '{{ trigger.event.data.button == ''main'' and trigger.event.data.action
+          == ''triple_click'' }}'
+        alias: 3x Main Click
+      sequence: []
+  mode: queued
+- id: '1779334983060'
+  alias: ESPHome Event (inwalldimmerswitch10) - Set Config Bits
+  description: Sets configuration values for the types of lights installed on this
+    switch
+  triggers:
+  - event: start
+    trigger: homeassistant
+    enabled: true
+  - type: turned_off
+    device_id: cc4c539dca99a68b85678b6314f18772
+    entity_id: 27002f6e879b8702a2d985465943a0a9
+    domain: switch
+    trigger: device
+  conditions: []
+  actions:
+  - type: turn_on
+    device_id: cc4c539dca99a68b85678b6314f18772
+    entity_id: 27002f6e879b8702a2d985465943a0a9
+    domain: switch
+  mode: single
+- id: '1779335026368'
+  alias: ESPHome Feedback (inwalldimmerswitch10) - Dimmer Feedback - Sync Yeelight
+    to Wall Switch LEDs
+  description: Pushes the Yeelight's brightness back to the ESPHome dimmer LEDs.
+  triggers:
+  - entity_id:
+    - light.grouplivingroomcanlights
+    trigger: state
+  - entity_id:
+    - light.grouplivingroomcanlights
+    attribute: brightness
+    trigger: state
+  conditions: []
+  actions:
+  - data:
+      ha_brightness: "{% if is_state('light.grouplivingroomcanlights', 'on') %}\n
+        \ {{ (state_attr('light.grouplivingroomcanlights', 'brightness') | default(0)
+        / 255 * 100) | round(0) }}\n{% else %}\n  0\n{% endif %}\n"
+    action: esphome.inwalldimmerswitch10_sync_smart_brightness
+  mode: restart
+- id: '1779335087713'
+  alias: ESPHome Event (inwalldimmerswitch10) - Dimmer Event Router - Yeelight Control
+  description: Catches events from the MJ-SD01 ESPHome dimmer and routes them to a
+    smart bulb.
+  triggers:
+  - event_type: esphome.mj_sd01_button_event
+    event_data:
+      device: inwalldimmerswitch10
+    trigger: event
+  conditions: []
+  actions:
+  - choose:
+    - conditions:
+      - condition: template
+        value_template: '{{ trigger.event.data.button == ''main'' and trigger.event.data.action
+          == ''click'' }}'
+        alias: 1x Main Click
+      sequence:
+      - target:
+          entity_id:
+          - light.grouplivingroomcanlights
+        action: light.toggle
+        data:
+          color_temp_kelvin: 5081
+    - conditions:
+      - condition: template
+        value_template: '{{ trigger.event.data.button == ''main'' and trigger.event.data.action
+          == ''double_click'' }}'
+        alias: 2x Main Click
+      sequence:
+      - target:
+          entity_id:
+          - light.grouplivingroomcanlights
+        data:
+          brightness_pct: 100
+          transition: 0.5
+        action: light.turn_on
+    - conditions:
+      - condition: template
+        value_template: '{{ trigger.event.data.button == ''up'' and trigger.event.data.action
+          in [''click'', ''hold''] }}'
+        alias: Up Click/Hold
+      sequence:
+      - target:
+          entity_id:
+          - light.grouplivingroomcanlights
+        data:
+          brightness_step_pct: 10
+          transition: 0.2
+        action: light.turn_on
+    - conditions:
+      - condition: template
+        value_template: '{{ trigger.event.data.button == ''up'' and trigger.event.data.action
+          == ''double_click'' }}'
+        alias: 2x Up Click
+      sequence:
+      - target:
+          entity_id:
+          - light.grouplivingroomcanlights
+        data:
+          brightness_pct: 100
+          transition: 0.5
+        action: light.turn_on
+    - conditions:
+      - condition: template
+        value_template: '{{ trigger.event.data.button == ''down'' and trigger.event.data.action
+          in [''click'', ''hold''] }}'
+        alias: Down Click/Hold
+      sequence:
+      - target:
+          entity_id: light.grouplivingroomcanlights
+        data:
+          brightness_step_pct: -10
+          transition: 0.2
+        action: light.turn_on
+    - conditions:
+      - condition: template
+        value_template: '{{ trigger.event.data.button == ''down'' and trigger.event.data.action
+          == ''double_click'' }}'
+        alias: 2x Double Click
+      sequence:
+      - target:
+          entity_id: light.grouplivingroomcanlights
+        data:
+          brightness_pct: 1
+          transition: 0.5
+        action: light.turn_on
+    - conditions:
+      - condition: template
+        value_template: '{{ trigger.event.data.button == ''main'' and trigger.event.data.action
+          == ''triple_click'' }}'
+        alias: 3x Main Click
+      sequence: []
+  mode: queued
+- id: '1779951059487'
+  alias: Bathroom Humidity Exhaust Fan
+  description: ''
+  use_blueprint:
+    path: Blackshome/bathroom-humidity-exhaust-fan.yaml
+    input:
+      trigger: sensor.master_bathroom_everything_presence_one_master_bathroom_humidity_derivative
+      fan_switch:
+        entity_id: light.master_bathroom_fan
+      include_lights: lights_disabled
+- id: '1779953827288'
+  alias: 'Valetudo: Firmware Update Manager'
+  description: Automatically manages the update banner and notifications by comparing
+    local device registry and remote versions.
+  triggers:
+  - entity_id: sensor.hypfer_valetudo_latest_tag
+    id: version_changed
+    trigger: state
+  - entity_id: vacuum.valetudo_vacuum01
+    id: version_changed
+    trigger: state
+  conditions: []
+  actions:
+  - choose:
+    - conditions:
+      - condition: template
+        value_template: '{{ device_attr(''vacuum.valetudo_vacuum01'', ''sw_version'')
+          != states(''sensor.hypfer_valetudo_latest_tag'') }}'
+      sequence:
+      - target:
+          entity_id: input_boolean.valetudo_update_pending
+        action: input_boolean.turn_on
+        data: {}
+      - condition: template
+        value_template: '{{ trigger.entity_id == ''sensor.hypfer_valetudo_latest_tag''
+          }}'
+      - data:
+          title: Arnold Needs an Update!
+          message: Valetudo version {{ states('sensor.hypfer_valetudo_latest_tag')
+            }} is now available! Remember to install updates sequentially.
+        action: notify.persistent_notification
+      - action: notify.send_message
+        metadata: {}
+        target:
+          entity_id: notify.all_users_phones
+        data: {}
+    - conditions:
+      - condition: template
+        value_template: '{{ device_attr(''vacuum.valetudo_vacuum01'', ''sw_version'')
+          == states(''sensor.hypfer_valetudo_latest_tag'') }}'
+      sequence:
+      - target:
+          entity_id: input_boolean.valetudo_update_pending
+        action: input_boolean.turn_off
+  mode: single
+- id: '1796579472038'
+  alias: ESPHome Event (inwallswitch01) - Set Config Bits
+  description: Sets configuration values for the types of lights installed on this
+    switch
+  triggers:
+  - trigger: homeassistant
+    event: start
+  - trigger: state
+    entity_id: switch.garage_garagedoorswitch_smart_bulb_mode
+    to: 'off'
+  conditions: []
+  actions:
+  - action: switch.turn_on
+    target:
+      entity_id: switch.garage_garagedoorswitch_smart_bulb_mode
+  mode: single
+- id: '1796579504171'
+  alias: ESPHome Event (inwallswitch02) - Set Config Bits
+  description: Sets configuration values for the types of lights installed on this
+    switch
+  triggers:
+  - trigger: homeassistant
+    event: start
+  - trigger: state
+    entity_id: switch.kitchen_kitchensinkswitch_smart_bulb_mode
+    to: 'off'
+  conditions: []
+  actions:
+  - action: switch.turn_on
+    target:
+      entity_id: switch.kitchen_kitchensinkswitch_smart_bulb_mode
+  mode: single
+- id: '1796579544915'
+  alias: ESPHome Feedback (inwallswitch01) - Switch Feedback - Sync Smart Light to
+    Wall Switch LEDs
+  description: Pushes the garage can lights state back to the ESPHome wall switch
+    LED.
+  triggers:
+  - trigger: state
+    entity_id:
+    - light.groupgaragecanlights
+  conditions: []
+  actions:
+  - action: esphome.inwallswitch01_sync_smart_state
+    data:
+      ha_state: '{{ is_state(''light.groupgaragecanlights'', ''on'') }}'
+  mode: restart
+- id: '1796579571819'
+  alias: ESPHome Feedback (inwallswitch02) - Switch Feedback - Sync Smart Light to
+    Wall Switch LEDs
+  description: Pushes the kitchen sink light state back to the ESPHome wall switch
+    LED.
+  triggers:
+  - trigger: state
+    entity_id:
+    - light.kitchen_sink_light
+  conditions: []
+  actions:
+  - action: esphome.inwallswitch02_sync_smart_state
+    data:
+      ha_state: '{{ is_state(''light.kitchen_sink_light'', ''on'') }}'
+  mode: restart
+- id: '1796579624340'
+  alias: ESPHome Event (inwallswitch01) - Switch Event Router - Smart Light Control
+  description: Catches events from the MJ-S01 ESPHome switch and routes them to smart
+    bulbs.
+  triggers:
+  - trigger: event
+    event_type: esphome.mj_s01_button_event
+    event_data:
+      device: inwallswitch01
+  conditions: []
+  actions:
+  - choose:
+    - alias: 1x Main Click
+      conditions:
+      - condition: template
+        value_template: '{{ trigger.event.data.button == ''main'' and trigger.event.data.action
+          == ''click'' }}'
+      sequence:
+      - action: light.toggle
+        target:
+          entity_id: light.groupgaragecanlights
+    - alias: 2x Main Click
+      conditions:
+      - condition: template
+        value_template: '{{ trigger.event.data.button == ''main'' and trigger.event.data.action
+          == ''double_click'' }}'
+      sequence:
+      - action: light.turn_on
+        target:
+          entity_id: light.groupgaragecanlights
+        data:
+          brightness_pct: 100
+          transition: 0.5
+    - alias: 3x Main Click
+      conditions:
+      - condition: template
+        value_template: '{{ trigger.event.data.button == ''main'' and trigger.event.data.action
+          == ''triple_click'' }}'
+      sequence: []
+  mode: queued
+- id: '1796579648073'
+  alias: ESPHome Event (inwallswitch02) - Switch Event Router - Smart Light Control
+  description: Catches events from the MJ-S01 ESPHome switch and routes them to smart
+    bulbs.
+  triggers:
+  - trigger: event
+    event_type: esphome.mj_s01_button_event
+    event_data:
+      device: inwallswitch02
+  conditions: []
+  actions:
+  - choose:
+    - alias: 1x Main Click
+      conditions:
+      - condition: template
+        value_template: '{{ trigger.event.data.button == ''main'' and trigger.event.data.action
+          == ''click'' }}'
+      sequence:
+      - action: light.toggle
+        target:
+          entity_id: light.kitchen_sink_light
+    - alias: 2x Main Click
+      conditions:
+      - condition: template
+        value_template: '{{ trigger.event.data.button == ''main'' and trigger.event.data.action
+          == ''double_click'' }}'
+      sequence:
+      - action: light.turn_on
+        target:
+          entity_id: light.kitchen_sink_light
+        data:
+          brightness_pct: 100
+          transition: 0.5
+    - alias: 3x Main Click
+      conditions:
+      - condition: template
+        value_template: '{{ trigger.event.data.button == ''main'' and trigger.event.data.action
+          == ''triple_click'' }}'
+      sequence: []
+  mode: queued

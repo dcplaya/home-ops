@@ -1,0 +1,81 @@
+
+# Loads default set of integrations. Do not remove.
+default_config:
+
+# Logging Levels
+logger:
+  default: warning
+  # logs:
+    # homeassistant.components.wiz: debug
+    # wizconnection: info
+
+owntracks:
+  max_gps_accuracy: 200
+  waypoints: true
+  mqtt_topic: "owntracks/#"
+  events_only: true
+  waypoint_whitelist:
+    - drew
+    # - ram
+  region_mapping:
+    cabin: home
+    office: work
+
+
+frontend:
+  themes: !include_dir_merge_named themes
+
+automation: !include automations.yaml
+notify: !include notify.yaml
+script: !include scripts.yaml
+
+homeassistant:
+  packages: !include_dir_named packages
+
+recorder:
+  auto_purge: true
+  auto_repack: true
+  purge_keep_days: 20
+  exclude:
+    domains:
+      - button
+      - camera
+      - event
+      - scene
+      - script
+      - update
+    entities:
+      # #1 single entity in DB: 233,723 rows (10.94%)
+      - sensor.ep1_master_bathroom_8d5e30_illuminance
+      # Standalone Wi-Fi signal sensor: 89,276 rows (4.18%)
+      - sensor.wifi_signal
+      # EcoNet internal compressor/coil diagnostics: ~289k rows (13.5%)
+      # (Keeps sensor.econet_hpwh_energy, _power, and upper/lower tank temps!)
+      - sensor.econet_hpwh_ac_current_rms
+      - sensor.econet_hpwh_ambient_temperature
+      - sensor.econet_hpwh_discharge_temperature
+      - sensor.econet_hpwh_suction_temperature
+      - sensor.econet_hpwh_evaporator_temperature
+      # Tesla Wall Connector electrical/thermal jitter: ~126k rows (5.9%)
+      - sensor.tesla_wall_connector_grid_frequency
+      - sensor.tesla_wall_connector_grid_voltage
+      - sensor.tesla_wall_connector_handle_temperature
+      - sensor.tesla_wall_connector_mcu_temperature
+      # Reolink front door hyper-noisy triggers: ~100k rows (4.7%)
+      # (Remove these 2 lines if you want history graphs of front-door motion/vehicles)
+      - binary_sensor.frontdoor_vehicle
+      - binary_sensor.frontdoor_motion
+      # Huge state_attributes JSON blobs & noisy media player
+      - sensor.valetudo_vacuum01_events
+      - sensor.pixel_10_pro_xl_geocoded_location
+      - media_player.shield_2
+    entity_globs:
+      # 10+ ESPHome Wi-Fi dBm sensors: ~691k rows (32.3%)
+      - sensor.*_signal
+      - sensor.*_uptime
+      - sensor.*_wi_fi_channel
+      - sensor.*_ip_address
+      - sensor.*_d2d_last_activity
+      - sensor.ibeacon_*
+      - device_tracker.ibeacon_*
+      - media_player.plex_*

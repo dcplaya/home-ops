@@ -1,0 +1,457 @@
+# =============================================================================
+# Home Assistant Bidirectional GitHub Sync Package (dcplaya/home-ops)
+# Install path: /config/packages/git_sync.yaml
+# Companion script: /config/scripts/ha_git.py
+# =============================================================================
+
+input_select:
+  ha_git_target_branch:
+    name: "Git Target Branch"
+    icon: mdi:source-branch
+    options:
+      - main
+
+  ha_git_file_picker:
+    name: "Git File to Stage / Unstage"
+    icon: mdi:file-check-outline
+    options:
+      - "(no changed files)"
+
+input_text:
+  ha_git_new_branch:
+    name: "Git New Branch Name"
+    icon: mdi:source-branch-plus
+    max: 80
+    initial: ""
+
+  ha_git_commit_message:
+    name: "Git Commit Message"
+    icon: mdi:message-text-outline
+    max: 200
+    initial: ""
+
+  ha_git_user_name:
+    name: "Git Author Name"
+    icon: mdi:account-outline
+    max: 80
+    initial: ""
+
+  ha_git_user_email:
+    name: "Git Author Email"
+    icon: mdi:email-outline
+    max: 120
+    initial: ""
+
+input_boolean:
+  ha_git_auto_fetch:
+    name: "Auto-Fetch Remote Every 6h"
+    icon: mdi:cloud-sync-outline
+    initial: false
+
+shell_command:
+  ha_git: >-
+    python3 /config/scripts/ha_git.py
+    --action={{ action | default('status') | urlencode }}
+    --branch={{ branch | default('') | urlencode }}
+    --message={{ message | default('') | urlencode }}
+    --file-path={{ file_path | default('') | urlencode }}
+    --author-name={{ author_name | default('') | urlencode }}
+    --author-email={{ author_email | default('') | urlencode }}
+
+template:
+  - trigger:
+      - trigger: event
+        event_type: ha_git_activity_updated
+    sensor:
+      - name: "HA Git Activity"
+        unique_id: ha_git_activity_sensor
+        icon: >-
+          {% set st = trigger.event.data.phase | default('idle') %}
+          {% if st == 'running' %}mdi:progress-clock
+          {% elif st == 'ok' %}mdi:check-circle-outline
+          {% elif st == 'error' %}mdi:alert-circle-outline
+          {% else %}mdi:sleep{% endif %}
+        state: "{{ trigger.event.data.label | default('Idle') }}"
+        attributes:
+          phase: "{{ trigger.event.data.phase | default('idle') }}"
+          running: "{{ trigger.event.data.phase == 'running' }}"
+          action: "{{ trigger.event.data.action | default('') }}"
+          summary: "{{ trigger.event.data.summary | default('') }}"
+          updated: "{{ trigger.event.data.updated | default('') }}"
+          log_entries: >-
+            {% set prev = this.attributes.log_entries if (this is defined and this.attributes is defined and this.attributes.log_entries is iterable and this.attributes.log_entries is not string) else [] %}
+            {% if trigger.event.data.log_line is defined and trigger.event.data.log_line %}
+              {{ ([trigger.event.data.log_line] + prev)[:15] }}
+            {% else %}
+              {{ prev }}
+            {% endif %}
+
+  - trigger:
+      - trigger: event
+        event_type: ha_git_status_updated
+    sensor:
+      - name: "HA Git Status"
+        unique_id: ha_git_status_sensor
+        icon: >-
+          {% set s = trigger.event.data.status | default('unknown') %}
+          {% if s == 'clean' %}mdi:check-circle-outline
+          {% elif s == 'dirty' %}mdi:file-document-edit-outline
+          {% elif s == 'behind' %}mdi:cloud-download-outline
+          {% elif s == 'ahead' %}mdi:cloud-upload-outline
+          {% elif s == 'diverged' %}mdi:source-branch-sync
+          {% else %}mdi:alert-circle-outline{% endif %}
+        state: "{{ trigger.event.data.status | default('unknown') }}"
+        attributes:
+          ok: "{{ trigger.event.data.ok | default(false) }}"
+          branch: "{{ trigger.event.data.branch | default('unknown') }}"
+          branches: "{{ trigger.event.data.branches | default(['main']) }}"
+          ahead: "{{ trigger.event.data.ahead | default(0) | int(0) }}"
+          behind: "{{ trigger.event.data.behind | default(0) | int(0) }}"
+          changed_count: "{{ trigger.event.data.changed_count | default(0) | int(0) }}"
+          changed_files: "{{ trigger.event.data.changed_files | default([]) }}"
+          staged_count: "{{ trigger.event.data.staged_count | default(0) | int(0) }}"
+          staged_files: "{{ trigger.event.data.staged_files | default([]) }}"
+          unstaged_count: "{{ trigger.event.data.unstaged_count | default(0) | int(0) }}"
+          unstaged_files: "{{ trigger.event.data.unstaged_files | default([]) }}"
+          file_picker_options: "{{ trigger.event.data.file_picker_options | default(['(no changed files)']) }}"
+          diff_stat: "{{ trigger.event.data.diff_stat | default('') }}"
+          recent_commits: "{{ trigger.event.data.recent_commits | default([]) }}"
+          stash_count: "{{ trigger.event.data.stash_count | default(0) | int(0) }}"
+          git_user_name: "{{ trigger.event.data.git_user_name | default('not set') }}"
+          git_user_email: "{{ trigger.event.data.git_user_email | default('not set') }}"
+          remote_url: "{{ trigger.event.data.remote_url | default('not configured') }}"
+          ssh_public_key: "{{ trigger.event.data.ssh_public_key | default('Tap Fetch & Refresh to load') }}"
+          last_action: "{{ trigger.event.data.last_action | default('') }}"
+          last_output: "{{ trigger.event.data.last_output | default('') }}"
+          last_updated: "{{ trigger.event.data.last_updated | default('') }}"
+
+  - sensor:
+      - name: "HA Git Branch"
+        unique_id: ha_git_branch_sensor
+        icon: mdi:source-branch
+        state: "{{ state_attr('sensor.ha_git_status', 'branch') | default('unknown', true) }}"
+
+      - name: "HA Git Ahead Behind"
+        unique_id: ha_git_ahead_behind_sensor
+        icon: mdi:swap-vertical
+        state: >-
+          ↑ {{ state_attr('sensor.ha_git_status', 'ahead') | default(0) }} /
+          ↓ {{ state_attr('sensor.ha_git_status', 'behind') | default(0) }}
+
+      - name: "HA Git Local Changes"
+        unique_id: ha_git_local_changes_sensor
+        icon: mdi:file-edit-outline
+        state: >-
+          {{ state_attr('sensor.ha_git_status', 'staged_count') | default(0) }}/{{ state_attr('sensor.ha_git_status', 'changed_count') | default(0) }} staged ({{ state_attr('sensor.ha_git_status', 'stash_count') | default(0) }} stash)
+
+script:
+  ha_git_run:
+    alias: "Git Sync - Core Runner"
+    description: "Executes ha_git.py, updates sensor.ha_git_status and branch dropdown."
+    mode: queued
+    max: 3
+    fields:
+      git_action:
+        description: "Action for ha_git.py"
+        required: true
+      git_branch:
+        description: "Target branch"
+        default: ""
+      git_message:
+        description: "Commit message"
+        default: ""
+      git_file_path:
+        description: "File or folder option from ha_git_file_picker"
+        default: ""
+    sequence:
+      - event: ha_git_activity_updated
+        event_data:
+          phase: running
+          label: "Running: {{ git_action }}..."
+          action: "{{ git_action }}"
+          summary: "Executing {{ git_action }}..."
+          updated: "{{ now().strftime('%H:%M:%S') }}"
+      - action: shell_command.ha_git
+        data:
+          action: "{{ git_action }}"
+          branch: "{{ git_branch | default('') }}"
+          message: "{{ git_message | default('') }}"
+          file_path: "{{ git_file_path | default('') }}"
+          author_name: "{{ states('input_text.ha_git_user_name') | default('') }}"
+          author_email: "{{ states('input_text.ha_git_user_email') | default('') }}"
+        response_variable: git_res
+      - variables:
+          parsed: >-
+            {% set raw = git_res.stdout | default('') | trim %}
+            {% if raw.startswith('{') %}
+              {{ raw | from_json }}
+            {% else %}
+              {{ {
+                'ok': false,
+                'status': 'error',
+                'branch': state_attr('sensor.ha_git_status', 'branch') | default('unknown', true),
+                'branches': state_attr('sensor.ha_git_status', 'branches') | default(['main'], true),
+                'ahead': 0,
+                'behind': 0,
+                'changed_count': 0,
+                'changed_files': [],
+                'staged_count': 0,
+                'staged_files': [],
+                'unstaged_count': 0,
+                'unstaged_files': [],
+                'file_picker_options': ['(no changed files)'],
+                'diff_stat': '',
+                'recent_commits': [],
+                'stash_count': 0,
+                'git_user_name': state_attr('sensor.ha_git_status', 'git_user_name') | default('unknown', true),
+                'git_user_email': state_attr('sensor.ha_git_status', 'git_user_email') | default('unknown', true),
+                'remote_url': state_attr('sensor.ha_git_status', 'remote_url') | default('unknown', true),
+                'ssh_public_key': state_attr('sensor.ha_git_status', 'ssh_public_key') | default('unknown', true),
+                'last_action': git_action,
+                'last_output': 'Unexpected output (rc=' ~ (git_res.returncode | default(-1)) ~ '): ' ~ (git_res.stderr | default(raw) | truncate(1200))
+              } }}
+            {% endif %}
+          first_line: "{{ (parsed.last_output | default('')).splitlines()[0] | default(git_action) | truncate(120) }}"
+      - event: ha_git_status_updated
+        event_data:
+          ok: "{{ parsed.ok }}"
+          status: "{{ parsed.status }}"
+          branch: "{{ parsed.branch }}"
+          branches: "{{ parsed.branches }}"
+          ahead: "{{ parsed.ahead }}"
+          behind: "{{ parsed.behind }}"
+          changed_count: "{{ parsed.changed_count }}"
+          changed_files: "{{ parsed.changed_files }}"
+          staged_count: "{{ parsed.staged_count | default(0) }}"
+          staged_files: "{{ parsed.staged_files | default([]) }}"
+          unstaged_count: "{{ parsed.unstaged_count | default(0) }}"
+          unstaged_files: "{{ parsed.unstaged_files | default([]) }}"
+          file_picker_options: "{{ parsed.file_picker_options | default(['(no changed files)']) }}"
+          diff_stat: "{{ parsed.diff_stat }}"
+          recent_commits: "{{ parsed.recent_commits }}"
+          stash_count: "{{ parsed.stash_count }}"
+          git_user_name: "{{ parsed.git_user_name | default('') }}"
+          git_user_email: "{{ parsed.git_user_email | default('') }}"
+          remote_url: "{{ parsed.remote_url | default('') }}"
+          ssh_public_key: "{{ parsed.ssh_public_key | default('') }}"
+          last_action: "{{ parsed.last_action }}"
+          last_output: "{{ parsed.last_output }}"
+          last_updated: "{{ now().strftime('%Y-%m-%d %H:%M:%S') }}"
+      - event: ha_git_activity_updated
+        event_data:
+          phase: "{{ 'ok' if parsed.ok else 'error' }}"
+          label: "{{ ('OK: ' if parsed.ok else 'FAILED: ') ~ git_action }}"
+          action: "{{ git_action }}"
+          summary: "{{ first_line }}"
+          updated: "{{ now().strftime('%H:%M:%S') }}"
+          log_line: "[{{ now().strftime('%H:%M:%S') }}] {{ 'OK' if parsed.ok else 'ERR' }} {{ git_action }} — {{ first_line }}"
+      - if:
+          - condition: template
+            value_template: "{{ parsed.branches is iterable and (parsed.branches | length) > 0 }}"
+        then:
+          - action: input_select.set_options
+            target:
+              entity_id: input_select.ha_git_target_branch
+            data:
+              options: "{{ parsed.branches }}"
+          - if:
+              - condition: template
+                value_template: "{{ parsed.branch in parsed.branches }}"
+            then:
+              - action: input_select.select_option
+                target:
+                  entity_id: input_select.ha_git_target_branch
+                data:
+                  option: "{{ parsed.branch }}"
+      - if:
+          - condition: template
+            value_template: "{{ parsed.file_picker_options is iterable and (parsed.file_picker_options | length) > 0 }}"
+        then:
+          - action: input_select.set_options
+            target:
+              entity_id: input_select.ha_git_file_picker
+            data:
+              options: "{{ parsed.file_picker_options }}"
+      - if:
+          - condition: template
+            value_template: "{{ not parsed.ok }}"
+        then:
+          - action: persistent_notification.create
+            data:
+              title: "Git Sync: {{ git_action }} failed"
+              message: "{{ parsed.last_output }}"
+              notification_id: ha_git_sync_error
+        else:
+          - action: persistent_notification.dismiss
+            data:
+              notification_id: ha_git_sync_error
+          - if:
+              - condition: template
+                value_template: "{{ git_action in ['pull', 'checkout', 'rollback'] }}"
+            then:
+              - action: homeassistant.check_config
+
+  ha_git_refresh:
+    alias: "Git Sync - Fetch & Refresh"
+    icon: mdi:refresh
+    mode: single
+    sequence:
+      - action: script.ha_git_run
+        data:
+          git_action: fetch
+
+  ha_git_pull:
+    alias: "Git Sync - Pull Selected Branch"
+    icon: mdi:source-pull
+    mode: single
+    sequence:
+      - action: script.ha_git_run
+        data:
+          git_action: pull
+          git_branch: "{{ states('input_select.ha_git_target_branch') }}"
+
+  ha_git_checkout:
+    alias: "Git Sync - Switch Branch"
+    icon: mdi:source-branch-sync
+    mode: single
+    sequence:
+      - action: script.ha_git_run
+        data:
+          git_action: checkout
+          git_branch: "{{ states('input_select.ha_git_target_branch') }}"
+
+  ha_git_create_branch:
+    alias: "Git Sync - Create & Switch Branch"
+    icon: mdi:source-branch-plus
+    mode: single
+    sequence:
+      - action: script.ha_git_run
+        data:
+          git_action: create_branch
+          git_branch: "{{ states('input_text.ha_git_new_branch') }}"
+      - if:
+          - condition: template
+            value_template: "{{ state_attr('sensor.ha_git_status', 'ok') == true }}"
+        then:
+          - action: input_text.set_value
+            target:
+              entity_id: input_text.ha_git_new_branch
+            data:
+              value: ""
+
+  ha_git_stage_all:
+    alias: "Git Sync - Select All Changed Files"
+    icon: mdi:checkbox-multiple-marked-outline
+    mode: single
+    sequence:
+      - action: script.ha_git_run
+        data:
+          git_action: stage_all
+
+  ha_git_unstage_all:
+    alias: "Git Sync - Clear Selected Files"
+    icon: mdi:checkbox-multiple-blank-outline
+    mode: single
+    sequence:
+      - action: script.ha_git_run
+        data:
+          git_action: unstage_all
+
+  ha_git_toggle_file:
+    alias: "Git Sync - Stage or Unstage Selected File"
+    icon: mdi:file-check-outline
+    mode: single
+    sequence:
+      - action: script.ha_git_run
+        data:
+          git_action: toggle_stage
+          git_file_path: "{{ states('input_select.ha_git_file_picker') }}"
+
+  ha_git_commit_and_push:
+    alias: "Git Sync - Commit & Push"
+    icon: mdi:cloud-upload
+    mode: single
+    fields:
+      git_file_path:
+        description: "Optional '__ALL__' or JSON list of selected relative file paths"
+        default: ""
+    sequence:
+      - action: script.ha_git_run
+        data:
+          git_action: commit_push
+          git_message: "{{ states('input_text.ha_git_commit_message') }}"
+          git_file_path: "{{ git_file_path | default('') }}"
+      - if:
+          - condition: template
+            value_template: "{{ state_attr('sensor.ha_git_status', 'ok') == true }}"
+        then:
+          - action: input_text.set_value
+            target:
+              entity_id: input_text.ha_git_commit_message
+            data:
+              value: ""
+
+  ha_git_stash:
+    alias: "Git Sync - Stash Local Changes"
+    icon: mdi:archive-arrow-down-outline
+    mode: single
+    sequence:
+      - action: script.ha_git_run
+        data:
+          git_action: stash
+
+  ha_git_stash_pop:
+    alias: "Git Sync - Pop Last Stash"
+    icon: mdi:archive-arrow-up-outline
+    mode: single
+    sequence:
+      - action: script.ha_git_run
+        data:
+          git_action: stash_pop
+
+  ha_git_discard:
+    alias: "Git Sync - Discard Local Changes"
+    icon: mdi:undo-variant
+    mode: single
+    sequence:
+      - action: script.ha_git_run
+        data:
+          git_action: discard
+
+  ha_git_rollback:
+    alias: "Git Sync - Rollback Pre-Pull"
+    icon: mdi:backup-restore
+    mode: single
+    sequence:
+      - action: script.ha_git_run
+        data:
+          git_action: rollback
+
+  ha_git_reload_yaml:
+    alias: "Git Sync - Reload YAML Configs"
+    icon: mdi:reload
+    mode: single
+    sequence:
+      - action: automation.reload
+      - action: script.reload
+      - action: scene.reload
+      - action: frontend.reload_themes
+
+automation:
+  - id: ha_git_periodic_read_only_fetch
+    alias: "Git Sync - Optional Periodic Read-Only Fetch"
+    description: "Fetches remote branch status every 6 hours ONLY when Auto-Fetch toggle is ON (starts OFF / manual)."
+    triggers:
+      - trigger: homeassistant
+        event: start
+      - trigger: time_pattern
+        hours: "/6"
+    conditions:
+      - condition: state
+        entity_id: input_boolean.ha_git_auto_fetch
+        state: "on"
+    actions:
+      - delay:
+          seconds: 30
+      - action: script.ha_git_refresh
+    mode: single
