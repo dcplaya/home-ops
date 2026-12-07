@@ -146,7 +146,7 @@
         "show_last_changed": false,
         "show_name": false,
         "show_state": false,
-        "styles": ".card-content {\n  width: 100%;\n  margin: 0 !important;\n}\n.rows-2 .bubble-sub-button-container {\n  width: 100%;\n  justify-content: space-between !important;\n}\n.bubble-sub-button-icon {\n  --mdc-icon-size: inherit !important;\n}\n${card.querySelector('.bubble-sub-button-1').querySelector('.bubble-sub-button-name-container').innerText = \"Washer Status \u00b7 \" + (hass.states['[[washer_state]]'].state === 'stop' ? 'Stopped' : (hass.states['[[washer_state]]'].state === 'run' ? 'Running' : hass.states['[[washer_state]]'].state))}\n${card.querySelector('.bubble-sub-button-3').querySelector('.bubble-sub-button-name-container').innerText = \"Dryer Status \u00b7 \" + (hass.states['[[dryer_state]]'].state === 'stop' ? 'Stopped' : (hass.states['[[dryer_state]]'].state === 'run' ? 'Running' : hass.states['[[dryer_state]]'].state))}\n",
+        "styles": ".card-content {\n  width: 100%;\n  margin: 0 !important;\n}\n.rows-2 .bubble-sub-button-container {\n  width: 100%;\n  justify-content: space-between !important;\n  gap: 6px;\n}\n.bubble-sub-button-icon {\n  --mdc-icon-size: inherit !important;\n}\n@keyframes laundry-pulse {\n  0%, 100% {\n    box-shadow: 0 0 0 0 rgba(251, 191, 36, 0.55);\n  }\n  50% {\n    box-shadow: 0 0 0 6px rgba(251, 191, 36, 0);\n  }\n}\n.bubble-button-card-container {\n  box-shadow: ${(hass.states['[[washer_complete]]']?.state === 'on' && hass.states['[[washer_silenced]]']?.state !== 'on') || (hass.states['[[dryer_complete]]']?.state === 'on' && hass.states['[[dryer_silenced]]']?.state !== 'on') ? 'inset 0 0 0 1.5px rgba(251, 191, 36, 0.9)' : (hass.states['[[washer_complete]]']?.state === 'on' || hass.states['[[dryer_complete]]']?.state === 'on' ? 'inset 0 0 0 1px rgba(251, 191, 36, 0.45)' : 'none')} !important;\n}\n.bubble-sub-button-1, .bubble-sub-button-2 {\n  pointer-events: ${hass.states['[[washer_complete]]']?.state === 'on' ? 'auto' : 'none'} !important;\n  cursor: ${hass.states['[[washer_complete]]']?.state === 'on' ? 'pointer' : 'default'} !important;\n  background: ${hass.states['[[washer_complete]]']?.state === 'on' ? (hass.states['[[washer_silenced]]']?.state === 'on' ? 'rgba(245, 158, 11, 0.14)' : 'rgba(245, 158, 11, 0.28)') : ''} !important;\n  border: ${hass.states['[[washer_complete]]']?.state === 'on' ? (hass.states['[[washer_silenced]]']?.state === 'on' ? '1px solid rgba(251, 191, 36, 0.45)' : '1.5px solid rgba(251, 191, 36, 0.95)') : 'none'} !important;\n  border-radius: 18px !important;\n  padding: ${hass.states['[[washer_complete]]']?.state === 'on' ? '4px 10px' : ''} !important;\n  animation: ${hass.states['[[washer_complete]]']?.state === 'on' && hass.states['[[washer_silenced]]']?.state !== 'on' ? 'laundry-pulse 1.8s ease-in-out infinite' : 'none'} !important;\n}\n.bubble-sub-button-3, .bubble-sub-button-4 {\n  pointer-events: ${hass.states['[[dryer_complete]]']?.state === 'on' ? 'auto' : 'none'} !important;\n  cursor: ${hass.states['[[dryer_complete]]']?.state === 'on' ? 'pointer' : 'default'} !important;\n  background: ${hass.states['[[dryer_complete]]']?.state === 'on' ? (hass.states['[[dryer_silenced]]']?.state === 'on' ? 'rgba(245, 158, 11, 0.14)' : 'rgba(245, 158, 11, 0.28)') : ''} !important;\n  border: ${hass.states['[[dryer_complete]]']?.state === 'on' ? (hass.states['[[dryer_silenced]]']?.state === 'on' ? '1px solid rgba(251, 191, 36, 0.45)' : '1.5px solid rgba(251, 191, 36, 0.95)') : 'none'} !important;\n  border-radius: 18px !important;\n  padding: ${hass.states['[[dryer_complete]]']?.state === 'on' ? '4px 10px' : ''} !important;\n  animation: ${hass.states['[[dryer_complete]]']?.state === 'on' && hass.states['[[dryer_silenced]]']?.state !== 'on' ? 'laundry-pulse 1.8s ease-in-out infinite' : 'none'} !important;\n}\n${(() => {\n  const wState = hass.states['[[washer_state]]']?.state;\n  const wComp = hass.states['[[washer_complete]]']?.state === 'on';\n  const wSil = hass.states['[[washer_silenced]]']?.state === 'on';\n  const wEl = card.querySelector('.bubble-sub-button-1 .bubble-sub-button-name-container');\n  if (wEl) {\n    wEl.innerText = wComp\n      ? (wSil ? 'Washer · Complete (Silenced)' : 'Washer · COMPLETE — Tap to silence')\n      : 'Washer Status · ' + (wState === 'stop' ? 'Stopped' : (wState === 'run' ? 'Running' : (wState || 'Unknown')));\n  }\n  if (subButtonIcon?.[0]) {\n    subButtonIcon[0].setAttribute('icon', wComp ? 'mdi:washing-machine-alert' : 'mdi:washing-machine');\n  }\n  if (subButtonIcon?.[1]) {\n    subButtonIcon[1].setAttribute('icon', wComp ? (wSil ? 'mdi:bell-off' : 'mdi:bell-ring') : 'mdi:clock');\n  }\n\n  const dState = hass.states['[[dryer_state]]']?.state;\n  const dComp = hass.states['[[dryer_complete]]']?.state === 'on';\n  const dSil = hass.states['[[dryer_silenced]]']?.state === 'on';\n  const dEl = card.querySelector('.bubble-sub-button-3 .bubble-sub-button-name-container');\n  if (dEl) {\n    dEl.innerText = dComp\n      ? (dSil ? 'Dryer · Complete (Silenced)' : 'Dryer · COMPLETE — Tap to silence')\n      : 'Dryer Status · ' + (dState === 'stop' ? 'Stopped' : (dState === 'run' ? 'Running' : (dState || 'Unknown')));\n  }\n  if (subButtonIcon?.[2]) {\n    subButtonIcon[2].setAttribute('icon', dComp ? 'mdi:tumble-dryer-alert' : 'mdi:tumble-dryer');\n  }\n  if (subButtonIcon?.[3]) {\n    subButtonIcon[3].setAttribute('icon', dComp ? (dSil ? 'mdi:bell-off' : 'mdi:bell-ring') : 'mdi:clock');\n  }\n  return '';\n})()}\n",
         "sub_button": [
           {
             "double_tap_action": {
@@ -163,7 +163,8 @@
             "show_name": true,
             "show_state": true,
             "tap_action": {
-              "action": "none"
+              "action": "navigate",
+              "navigation_path": "#washerAlert"
             }
           },
           {
@@ -181,7 +182,8 @@
             "show_name": false,
             "show_state": true,
             "tap_action": {
-              "action": "none"
+              "action": "navigate",
+              "navigation_path": "#washerAlert"
             }
           },
           {
@@ -199,7 +201,8 @@
             "show_name": true,
             "show_state": true,
             "tap_action": {
-              "action": "none"
+              "action": "navigate",
+              "navigation_path": "#dryerAlert"
             }
           },
           {
@@ -217,7 +220,8 @@
             "show_name": false,
             "show_state": true,
             "tap_action": {
-              "action": "none"
+              "action": "navigate",
+              "navigation_path": "#dryerAlert"
             }
           }
         ],
@@ -238,6 +242,18 @@
         },
         {
           "dryer_remaining_time": "sensor.dryer_completion_time"
+        },
+        {
+          "washer_complete": "input_boolean.washer_complete"
+        },
+        {
+          "washer_silenced": "input_boolean.washer_alarm_silenced"
+        },
+        {
+          "dryer_complete": "input_boolean.dryer_complete"
+        },
+        {
+          "dryer_silenced": "input_boolean.dryer_alarm_silenced"
         }
       ]
     }
@@ -945,6 +961,236 @@
               "show_attribute": true,
               "show_last_changed": true,
               "show_state": true,
+              "styles": ".pop-up {\n  padding-bottom: 120px !important;\n}\n",
+              "type": "custom:bubble-card"
+            },
+            {
+              "card_type": "pop-up",
+              "cards": [
+                {
+                  "card": {
+                    "cards": [
+                      {
+                        "content": "<ha-alert alert-type=\"warning\" title=\"Washer Cycle Complete\"> Would you like to silence the audible alarm for this washer load? Silencing only stops the spoken reminders — the complete status and phone notifications stay active until the garage door opens, garage motion triggers, or the 60-minute timer expires. </ha-alert>\n",
+                        "type": "markdown"
+                      },
+                      {
+                        "button_type": "name",
+                        "card_layout": "large",
+                        "card_type": "button",
+                        "icon": "mdi:bell-off",
+                        "name": "Silence Washer Alarm",
+                        "styles": ".bubble-button-card-container {\n  background: rgba(245, 158, 11, 0.30) !important;\n  border: 1.5px solid rgba(251, 191, 36, 0.95) !important;\n}\n",
+                        "tap_action": {
+                          "action": "perform-action",
+                          "perform_action": "script.silence_washer_alarm"
+                        },
+                        "type": "custom:bubble-card"
+                      },
+                      {
+                        "button_type": "name",
+                        "card_layout": "normal",
+                        "card_type": "button",
+                        "icon": "mdi:close",
+                        "name": "Keep Alarm On (Close)",
+                        "tap_action": {
+                          "action": "navigate",
+                          "navigation_path": "#"
+                        },
+                        "type": "custom:bubble-card"
+                      }
+                    ],
+                    "type": "vertical-stack"
+                  },
+                  "conditions": [
+                    {
+                      "condition": "state",
+                      "entity": "input_boolean.washer_complete",
+                      "state": "on"
+                    },
+                    {
+                      "condition": "state",
+                      "entity": "input_boolean.washer_alarm_silenced",
+                      "state": "off"
+                    }
+                  ],
+                  "type": "conditional"
+                },
+                {
+                  "card": {
+                    "cards": [
+                      {
+                        "content": "<ha-alert alert-type=\"info\" title=\"Washer Alarm Silenced\"> The audible alarm for this washer load is silenced. The complete indicator and phone notifications remain active until the garage door opens, garage motion triggers, or the 60-minute timer expires. </ha-alert>\n",
+                        "type": "markdown"
+                      },
+                      {
+                        "button_type": "name",
+                        "card_layout": "normal",
+                        "card_type": "button",
+                        "icon": "mdi:close",
+                        "name": "Close",
+                        "tap_action": {
+                          "action": "navigate",
+                          "navigation_path": "#"
+                        },
+                        "type": "custom:bubble-card"
+                      }
+                    ],
+                    "type": "vertical-stack"
+                  },
+                  "conditions": [
+                    {
+                      "condition": "state",
+                      "entity": "input_boolean.washer_complete",
+                      "state": "on"
+                    },
+                    {
+                      "condition": "state",
+                      "entity": "input_boolean.washer_alarm_silenced",
+                      "state": "on"
+                    }
+                  ],
+                  "type": "conditional"
+                },
+                {
+                  "card": {
+                    "content": "<ha-alert alert-type=\"success\" title=\"No Active Washer Alert\"> The washer does not currently have an active completion alert. </ha-alert>\n",
+                    "type": "markdown"
+                  },
+                  "conditions": [
+                    {
+                      "condition": "state",
+                      "entity": "input_boolean.washer_complete",
+                      "state": "off"
+                    }
+                  ],
+                  "type": "conditional"
+                }
+              ],
+              "close_by_clicking_outside": true,
+              "entity": "input_boolean.washer_complete",
+              "hash": "#washerAlert",
+              "icon": "mdi:washing-machine-alert",
+              "name": "Washer Complete",
+              "popup_mode": "fit-content",
+              "show_attribute": false,
+              "show_last_changed": true,
+              "show_state": false,
+              "styles": ".pop-up {\n  padding-bottom: 120px !important;\n}\n",
+              "type": "custom:bubble-card"
+            },
+            {
+              "card_type": "pop-up",
+              "cards": [
+                {
+                  "card": {
+                    "cards": [
+                      {
+                        "content": "<ha-alert alert-type=\"warning\" title=\"Dryer Cycle Complete\"> Would you like to silence the audible alarm for this dryer load? Silencing only stops the spoken reminders — the complete status and phone notifications stay active until the garage door opens, garage motion triggers, or the 60-minute timer expires. </ha-alert>\n",
+                        "type": "markdown"
+                      },
+                      {
+                        "button_type": "name",
+                        "card_layout": "large",
+                        "card_type": "button",
+                        "icon": "mdi:bell-off",
+                        "name": "Silence Dryer Alarm",
+                        "styles": ".bubble-button-card-container {\n  background: rgba(245, 158, 11, 0.30) !important;\n  border: 1.5px solid rgba(251, 191, 36, 0.95) !important;\n}\n",
+                        "tap_action": {
+                          "action": "perform-action",
+                          "perform_action": "script.silence_dryer_alarm"
+                        },
+                        "type": "custom:bubble-card"
+                      },
+                      {
+                        "button_type": "name",
+                        "card_layout": "normal",
+                        "card_type": "button",
+                        "icon": "mdi:close",
+                        "name": "Keep Alarm On (Close)",
+                        "tap_action": {
+                          "action": "navigate",
+                          "navigation_path": "#"
+                        },
+                        "type": "custom:bubble-card"
+                      }
+                    ],
+                    "type": "vertical-stack"
+                  },
+                  "conditions": [
+                    {
+                      "condition": "state",
+                      "entity": "input_boolean.dryer_complete",
+                      "state": "on"
+                    },
+                    {
+                      "condition": "state",
+                      "entity": "input_boolean.dryer_alarm_silenced",
+                      "state": "off"
+                    }
+                  ],
+                  "type": "conditional"
+                },
+                {
+                  "card": {
+                    "cards": [
+                      {
+                        "content": "<ha-alert alert-type=\"info\" title=\"Dryer Alarm Silenced\"> The audible alarm for this dryer load is silenced. The complete indicator and phone notifications remain active until the garage door opens, garage motion triggers, or the 60-minute timer expires. </ha-alert>\n",
+                        "type": "markdown"
+                      },
+                      {
+                        "button_type": "name",
+                        "card_layout": "normal",
+                        "card_type": "button",
+                        "icon": "mdi:close",
+                        "name": "Close",
+                        "tap_action": {
+                          "action": "navigate",
+                          "navigation_path": "#"
+                        },
+                        "type": "custom:bubble-card"
+                      }
+                    ],
+                    "type": "vertical-stack"
+                  },
+                  "conditions": [
+                    {
+                      "condition": "state",
+                      "entity": "input_boolean.dryer_complete",
+                      "state": "on"
+                    },
+                    {
+                      "condition": "state",
+                      "entity": "input_boolean.dryer_alarm_silenced",
+                      "state": "on"
+                    }
+                  ],
+                  "type": "conditional"
+                },
+                {
+                  "card": {
+                    "content": "<ha-alert alert-type=\"success\" title=\"No Active Dryer Alert\"> The dryer does not currently have an active completion alert. </ha-alert>\n",
+                    "type": "markdown"
+                  },
+                  "conditions": [
+                    {
+                      "condition": "state",
+                      "entity": "input_boolean.dryer_complete",
+                      "state": "off"
+                    }
+                  ],
+                  "type": "conditional"
+                }
+              ],
+              "close_by_clicking_outside": true,
+              "entity": "input_boolean.dryer_complete",
+              "hash": "#dryerAlert",
+              "icon": "mdi:tumble-dryer-alert",
+              "name": "Dryer Complete",
+              "popup_mode": "fit-content",
+              "show_attribute": false,
+              "show_last_changed": true,
+              "show_state": false,
               "styles": ".pop-up {\n  padding-bottom: 120px !important;\n}\n",
               "type": "custom:bubble-card"
             }
@@ -1849,6 +2095,236 @@
               "show_attribute": true,
               "show_last_changed": true,
               "show_state": true,
+              "styles": ".pop-up {\n  padding-bottom: 120px !important;\n}\n",
+              "type": "custom:bubble-card"
+            },
+            {
+              "card_type": "pop-up",
+              "cards": [
+                {
+                  "card": {
+                    "cards": [
+                      {
+                        "content": "<ha-alert alert-type=\"warning\" title=\"Washer Cycle Complete\"> Would you like to silence the audible alarm for this washer load? Silencing only stops the spoken reminders — the complete status and phone notifications stay active until the garage door opens, garage motion triggers, or the 60-minute timer expires. </ha-alert>\n",
+                        "type": "markdown"
+                      },
+                      {
+                        "button_type": "name",
+                        "card_layout": "large",
+                        "card_type": "button",
+                        "icon": "mdi:bell-off",
+                        "name": "Silence Washer Alarm",
+                        "styles": ".bubble-button-card-container {\n  background: rgba(245, 158, 11, 0.30) !important;\n  border: 1.5px solid rgba(251, 191, 36, 0.95) !important;\n}\n",
+                        "tap_action": {
+                          "action": "perform-action",
+                          "perform_action": "script.silence_washer_alarm"
+                        },
+                        "type": "custom:bubble-card"
+                      },
+                      {
+                        "button_type": "name",
+                        "card_layout": "normal",
+                        "card_type": "button",
+                        "icon": "mdi:close",
+                        "name": "Keep Alarm On (Close)",
+                        "tap_action": {
+                          "action": "navigate",
+                          "navigation_path": "#"
+                        },
+                        "type": "custom:bubble-card"
+                      }
+                    ],
+                    "type": "vertical-stack"
+                  },
+                  "conditions": [
+                    {
+                      "condition": "state",
+                      "entity": "input_boolean.washer_complete",
+                      "state": "on"
+                    },
+                    {
+                      "condition": "state",
+                      "entity": "input_boolean.washer_alarm_silenced",
+                      "state": "off"
+                    }
+                  ],
+                  "type": "conditional"
+                },
+                {
+                  "card": {
+                    "cards": [
+                      {
+                        "content": "<ha-alert alert-type=\"info\" title=\"Washer Alarm Silenced\"> The audible alarm for this washer load is silenced. The complete indicator and phone notifications remain active until the garage door opens, garage motion triggers, or the 60-minute timer expires. </ha-alert>\n",
+                        "type": "markdown"
+                      },
+                      {
+                        "button_type": "name",
+                        "card_layout": "normal",
+                        "card_type": "button",
+                        "icon": "mdi:close",
+                        "name": "Close",
+                        "tap_action": {
+                          "action": "navigate",
+                          "navigation_path": "#"
+                        },
+                        "type": "custom:bubble-card"
+                      }
+                    ],
+                    "type": "vertical-stack"
+                  },
+                  "conditions": [
+                    {
+                      "condition": "state",
+                      "entity": "input_boolean.washer_complete",
+                      "state": "on"
+                    },
+                    {
+                      "condition": "state",
+                      "entity": "input_boolean.washer_alarm_silenced",
+                      "state": "on"
+                    }
+                  ],
+                  "type": "conditional"
+                },
+                {
+                  "card": {
+                    "content": "<ha-alert alert-type=\"success\" title=\"No Active Washer Alert\"> The washer does not currently have an active completion alert. </ha-alert>\n",
+                    "type": "markdown"
+                  },
+                  "conditions": [
+                    {
+                      "condition": "state",
+                      "entity": "input_boolean.washer_complete",
+                      "state": "off"
+                    }
+                  ],
+                  "type": "conditional"
+                }
+              ],
+              "close_by_clicking_outside": true,
+              "entity": "input_boolean.washer_complete",
+              "hash": "#washerAlert",
+              "icon": "mdi:washing-machine-alert",
+              "name": "Washer Complete",
+              "popup_mode": "fit-content",
+              "show_attribute": false,
+              "show_last_changed": true,
+              "show_state": false,
+              "styles": ".pop-up {\n  padding-bottom: 120px !important;\n}\n",
+              "type": "custom:bubble-card"
+            },
+            {
+              "card_type": "pop-up",
+              "cards": [
+                {
+                  "card": {
+                    "cards": [
+                      {
+                        "content": "<ha-alert alert-type=\"warning\" title=\"Dryer Cycle Complete\"> Would you like to silence the audible alarm for this dryer load? Silencing only stops the spoken reminders — the complete status and phone notifications stay active until the garage door opens, garage motion triggers, or the 60-minute timer expires. </ha-alert>\n",
+                        "type": "markdown"
+                      },
+                      {
+                        "button_type": "name",
+                        "card_layout": "large",
+                        "card_type": "button",
+                        "icon": "mdi:bell-off",
+                        "name": "Silence Dryer Alarm",
+                        "styles": ".bubble-button-card-container {\n  background: rgba(245, 158, 11, 0.30) !important;\n  border: 1.5px solid rgba(251, 191, 36, 0.95) !important;\n}\n",
+                        "tap_action": {
+                          "action": "perform-action",
+                          "perform_action": "script.silence_dryer_alarm"
+                        },
+                        "type": "custom:bubble-card"
+                      },
+                      {
+                        "button_type": "name",
+                        "card_layout": "normal",
+                        "card_type": "button",
+                        "icon": "mdi:close",
+                        "name": "Keep Alarm On (Close)",
+                        "tap_action": {
+                          "action": "navigate",
+                          "navigation_path": "#"
+                        },
+                        "type": "custom:bubble-card"
+                      }
+                    ],
+                    "type": "vertical-stack"
+                  },
+                  "conditions": [
+                    {
+                      "condition": "state",
+                      "entity": "input_boolean.dryer_complete",
+                      "state": "on"
+                    },
+                    {
+                      "condition": "state",
+                      "entity": "input_boolean.dryer_alarm_silenced",
+                      "state": "off"
+                    }
+                  ],
+                  "type": "conditional"
+                },
+                {
+                  "card": {
+                    "cards": [
+                      {
+                        "content": "<ha-alert alert-type=\"info\" title=\"Dryer Alarm Silenced\"> The audible alarm for this dryer load is silenced. The complete indicator and phone notifications remain active until the garage door opens, garage motion triggers, or the 60-minute timer expires. </ha-alert>\n",
+                        "type": "markdown"
+                      },
+                      {
+                        "button_type": "name",
+                        "card_layout": "normal",
+                        "card_type": "button",
+                        "icon": "mdi:close",
+                        "name": "Close",
+                        "tap_action": {
+                          "action": "navigate",
+                          "navigation_path": "#"
+                        },
+                        "type": "custom:bubble-card"
+                      }
+                    ],
+                    "type": "vertical-stack"
+                  },
+                  "conditions": [
+                    {
+                      "condition": "state",
+                      "entity": "input_boolean.dryer_complete",
+                      "state": "on"
+                    },
+                    {
+                      "condition": "state",
+                      "entity": "input_boolean.dryer_alarm_silenced",
+                      "state": "on"
+                    }
+                  ],
+                  "type": "conditional"
+                },
+                {
+                  "card": {
+                    "content": "<ha-alert alert-type=\"success\" title=\"No Active Dryer Alert\"> The dryer does not currently have an active completion alert. </ha-alert>\n",
+                    "type": "markdown"
+                  },
+                  "conditions": [
+                    {
+                      "condition": "state",
+                      "entity": "input_boolean.dryer_complete",
+                      "state": "off"
+                    }
+                  ],
+                  "type": "conditional"
+                }
+              ],
+              "close_by_clicking_outside": true,
+              "entity": "input_boolean.dryer_complete",
+              "hash": "#dryerAlert",
+              "icon": "mdi:tumble-dryer-alert",
+              "name": "Dryer Complete",
+              "popup_mode": "fit-content",
+              "show_attribute": false,
+              "show_last_changed": true,
+              "show_state": false,
               "styles": ".pop-up {\n  padding-bottom: 120px !important;\n}\n",
               "type": "custom:bubble-card"
             }
