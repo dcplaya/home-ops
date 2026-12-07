@@ -3,8 +3,9 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Plex Media Hub — Interactive UI Mockup (Drew &amp; Cara)</title>
+  <title>Plex Media Hub — Interactive UI Mockup (Desktop &amp; Mobile)</title>
   <style>
+    * { box-sizing: border-box; }
     body {
       margin: 0;
       min-height: 100vh;
@@ -15,7 +16,7 @@
     }
     .demo-bar {
       max-width: 1180px;
-      margin: 0 auto 16px auto;
+      margin: 0 auto 18px auto;
       background: rgba(255, 255, 255, 0.04);
       border: 1px solid rgba(229, 160, 13, 0.3);
       border-radius: 14px;
@@ -28,7 +29,35 @@
       font-size: 13px;
     }
     .demo-bar strong { color: #fbbf24; }
-    .demo-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+    .demo-actions {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 8px;
+    }
+    .view-switch {
+      display: inline-flex;
+      background: rgba(255, 255, 255, 0.06);
+      border: 1px solid rgba(229, 160, 13, 0.4);
+      border-radius: 10px;
+      padding: 2px;
+      gap: 2px;
+    }
+    .view-btn {
+      border: none;
+      background: transparent;
+      color: #cbd5e1;
+      padding: 5px 11px;
+      border-radius: 8px;
+      cursor: pointer;
+      font-size: 12px;
+      font-weight: 700;
+      transition: all 0.15s ease;
+    }
+    .view-btn.active {
+      background: linear-gradient(135deg, #e5a00d, #d97706);
+      color: #0f172a;
+    }
     .demo-btn {
       border: 1px solid rgba(255, 255, 255, 0.14);
       background: rgba(255, 255, 255, 0.06);
@@ -40,10 +69,105 @@
       font-weight: 600;
     }
     .demo-btn:hover { background: rgba(229, 160, 13, 0.22); border-color: #e5a00d; }
+
+    /* Desktop stage */
     .stage {
       max-width: 1180px;
       margin: 0 auto;
+      transition: max-width 0.25s ease;
     }
+    .phone-chrome {
+      display: none;
+    }
+    .phone-home-indicator {
+      display: none;
+    }
+
+    /* Mobile phone frame mode */
+    body.mobile-mode {
+      background:
+        radial-gradient(circle at 50% 42%, rgba(229, 160, 13, 0.14), transparent 45%),
+        #070a0f;
+    }
+    body.mobile-mode .stage {
+      max-width: 414px;
+      background: #141923;
+      border: 2px solid rgba(255, 255, 255, 0.14);
+      border-radius: 44px;
+      padding: 10px;
+      box-shadow:
+        0 30px 70px rgba(0, 0, 0, 0.72),
+        0 0 0 1px rgba(0, 0, 0, 0.6),
+        inset 0 0 0 2px rgba(255, 255, 255, 0.04);
+    }
+    body.mobile-mode .phone-screen {
+      background: #0a0e14;
+      border-radius: 34px;
+      overflow: hidden;
+      display: flex;
+      flex-direction: column;
+      max-height: 820px;
+    }
+    body.mobile-mode .phone-chrome {
+      display: block;
+      background: #0b0f16;
+      border-bottom: 1px solid rgba(255, 255, 255, 0.07);
+      flex-shrink: 0;
+    }
+    .status-bar {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 10px 22px 6px 22px;
+      font-size: 12px;
+      font-weight: 700;
+      color: #f1f5f9;
+      position: relative;
+    }
+    .dynamic-island {
+      width: 96px;
+      height: 24px;
+      background: #000;
+      border-radius: 999px;
+      position: absolute;
+      left: 50%;
+      top: 7px;
+      transform: translateX(-50%);
+    }
+    .ha-appbar {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 8px 18px 10px 18px;
+      font-size: 15px;
+      font-weight: 600;
+      color: #f1f5f9;
+    }
+    .ha-appbar-left {
+      display: flex;
+      align-items: center;
+      gap: 14px;
+    }
+    .ha-hamburger {
+      font-size: 17px;
+      color: #cbd5e1;
+    }
+    body.mobile-mode .phone-scroll {
+      overflow-y: auto;
+      padding: 10px;
+      scrollbar-width: thin;
+      scrollbar-color: rgba(255, 255, 255, 0.16) transparent;
+    }
+    body.mobile-mode .phone-home-indicator {
+      display: block;
+      width: 120px;
+      height: 4px;
+      border-radius: 999px;
+      background: rgba(255, 255, 255, 0.28);
+      margin: 8px auto 4px auto;
+      flex-shrink: 0;
+    }
+
     .toast {
       position: fixed;
       bottom: 20px;
@@ -70,15 +194,38 @@
       <strong>Interactive Mockup</strong> — Live preview of <code>plex-media-card.js</code> (every button, preset, slider, filter &amp; profile works!)
     </div>
     <div class="demo-actions">
-      <button class="demo-btn" id="sim-movie">Sim: Movie Playing</button>
-      <button class="demo-btn" id="sim-dual">Sim: Drew &amp; Cara Both Streaming</button>
-      <button class="demo-btn" id="sim-idle">Sim: Nothing Playing</button>
-      <button class="demo-btn" id="sim-rooms">Sim: Reset House Lights On</button>
+      <div class="view-switch" role="tablist" aria-label="Viewport Mode">
+        <button class="view-btn active" id="view-desktop" type="button">🖥️ Desktop</button>
+        <button class="view-btn" id="view-mobile" type="button">📱 Mobile</button>
+      </div>
+      <button class="demo-btn" id="sim-movie" type="button">Sim: Movie</button>
+      <button class="demo-btn" id="sim-dual" type="button">Sim: Dual Stream</button>
+      <button class="demo-btn" id="sim-idle" type="button">Sim: Idle</button>
+      <button class="demo-btn" id="sim-rooms" type="button">Sim: Reset Lights</button>
     </div>
   </div>
 
   <div class="stage">
-    <plex-media-card id="card"></plex-media-card>
+    <div class="phone-screen">
+      <div class="phone-chrome">
+        <div class="status-bar">
+          <span>9:41</span>
+          <span class="dynamic-island" aria-hidden="true"></span>
+          <span>5G 100%</span>
+        </div>
+        <div class="ha-appbar">
+          <div class="ha-appbar-left">
+            <span class="ha-hamburger">☰</span>
+            <span>Media</span>
+          </div>
+          <span style="font-size:12px;color:#94a3b8;">Home Assistant</span>
+        </div>
+      </div>
+      <div class="phone-scroll">
+        <plex-media-card id="card"></plex-media-card>
+      </div>
+      <div class="phone-home-indicator" aria-hidden="true"></div>
+    </div>
   </div>
 
   <div class="toast" id="toast"></div>
@@ -841,6 +988,8 @@ class PlexMediaCard extends HTMLElement {
       <style>
         :host {
           display: block;
+          container-type: inline-size;
+          container-name: plex-card;
           font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Inter, sans-serif;
           color: #f1f5f9;
         }
@@ -948,6 +1097,9 @@ class PlexMediaCard extends HTMLElement {
           margin-bottom: 18px;
         }
         @media (max-width: 900px) {
+          .top-grid { grid-template-columns: 1fr; }
+        }
+        @container plex-card (max-width: 860px) {
           .top-grid { grid-template-columns: 1fr; }
         }
         .panel {
@@ -1220,7 +1372,10 @@ class PlexMediaCard extends HTMLElement {
           grid-template-columns: repeat(5, 1fr);
           gap: 6px;
         }
-        @media (max-width: 520px) {
+        @media (max-width: 340px) {
+          .preset-grid { grid-template-columns: repeat(3, 1fr); }
+        }
+        @container plex-card (max-width: 340px) {
           .preset-grid { grid-template-columns: repeat(3, 1fr); }
         }
         .preset-chip {
@@ -1320,6 +1475,9 @@ class PlexMediaCard extends HTMLElement {
           margin-bottom: 12px;
         }
         @media (max-width: 720px) {
+          .stats-grid { grid-template-columns: repeat(2, 1fr); }
+        }
+        @container plex-card (max-width: 680px) {
           .stats-grid { grid-template-columns: repeat(2, 1fr); }
         }
         .stat-tile {
@@ -1440,6 +1598,136 @@ class PlexMediaCard extends HTMLElement {
           text-align: right;
           font-size: 11px;
           color: #64748b;
+        }
+
+        /* Mobile / Narrow Container Polish */
+        @container plex-card (max-width: 520px) {
+          .shell {
+            padding: 14px;
+            border-radius: 16px;
+          }
+          .topbar {
+            gap: 10px;
+            margin-bottom: 14px;
+          }
+          .brand-mark {
+            width: 36px;
+            height: 36px;
+            border-radius: 10px;
+            font-size: 16px;
+          }
+          .brand h2 { font-size: 18px; }
+          .topbar-right {
+            width: 100%;
+            justify-content: space-between;
+          }
+          .topbar-right .segmented {
+            flex: 1;
+          }
+          .topbar-right .seg-btn {
+            flex: 1;
+            padding: 8px 10px;
+            text-align: center;
+          }
+          .btn-refresh {
+            padding: 8px 11px;
+          }
+          .top-grid {
+            gap: 12px;
+            margin-bottom: 14px;
+          }
+          .panel {
+            padding: 13px;
+            border-radius: 14px;
+          }
+          .now-card {
+            flex-wrap: wrap;
+            align-items: flex-start;
+            gap: 11px;
+            padding: 11px;
+          }
+          .poster-lg {
+            width: 60px;
+            height: 88px;
+          }
+          .now-title { font-size: 15.5px; }
+          .now-sub { font-size: 12.5px; }
+          .transport {
+            width: 100%;
+            flex-direction: row;
+            justify-content: flex-end;
+            padding-top: 8px;
+            border-top: 1px solid rgba(255, 255, 255, 0.06);
+          }
+          .btn-icon {
+            flex: 1;
+            height: 38px;
+            font-size: 14px;
+          }
+          .deck-actions {
+            flex-direction: column;
+          }
+          .btn-media-mode {
+            padding: 12px;
+          }
+          .btn-normal {
+            padding: 10px 14px;
+            text-align: center;
+          }
+          .device-pills {
+            grid-template-columns: 1fr 1fr;
+            gap: 6px;
+          }
+          .dev-pill {
+            padding: 9px 9px;
+            font-size: 11.5px;
+          }
+          .preset-grid {
+            grid-template-columns: repeat(5, 1fr);
+            gap: 5px;
+          }
+          .preset-chip {
+            padding: 7px 2px;
+            font-size: 10px;
+          }
+          .swatch {
+            width: 16px;
+            height: 16px;
+          }
+          .btn-house-off {
+            padding: 12px;
+            font-size: 12.5px;
+          }
+          .stats-grid {
+            grid-template-columns: repeat(2, 1fr);
+            gap: 8px;
+            margin-bottom: 10px;
+          }
+          .stat-tile {
+            padding: 11px 12px;
+          }
+          .stat-val { font-size: 22px; }
+          .split-card {
+            margin-bottom: 14px;
+          }
+          .watched-controls {
+            flex-direction: column;
+            align-items: stretch;
+          }
+          .watched-controls > div {
+            justify-content: space-between;
+          }
+          .search-input {
+            width: 100%;
+            min-width: 0;
+            padding: 9px 12px;
+          }
+          .watched-grid {
+            grid-template-columns: 1fr;
+          }
+          .footer-meta {
+            text-align: center;
+          }
         }
       </style>
 
@@ -1609,6 +1897,37 @@ if (!window.customCards.some((c) => c.type === "plex-media-card")) {
       el.classList.add("show");
       clearTimeout(toastTimer);
       toastTimer = setTimeout(() => el.classList.remove("show"), 2600);
+    }
+
+    const viewDesktopBtn = document.getElementById("view-desktop");
+    const viewMobileBtn = document.getElementById("view-mobile");
+
+    function setViewMode(mode, updateUrl = true) {
+      const isMobile = mode === "mobile";
+      document.body.classList.toggle("mobile-mode", isMobile);
+      viewDesktopBtn.classList.toggle("active", !isMobile);
+      viewMobileBtn.classList.toggle("active", isMobile);
+      if (updateUrl && window.history && window.history.replaceState) {
+        try {
+          const url = new URL(window.location.href);
+          if (isMobile) {
+            url.searchParams.set("view", "mobile");
+          } else {
+            url.searchParams.delete("view");
+          }
+          window.history.replaceState(null, "", url.toString());
+        } catch (_e) {
+          // Ignore URL update errors on file:// or sandboxed frames
+        }
+      }
+    }
+
+    viewDesktopBtn.addEventListener("click", () => setViewMode("desktop"));
+    viewMobileBtn.addEventListener("click", () => setViewMode("mobile"));
+
+    const params = new URLSearchParams(window.location.search);
+    if (params.get("view") === "mobile" || window.location.hash === "#mobile") {
+      setViewMode("mobile", false);
     }
 
     const state = {

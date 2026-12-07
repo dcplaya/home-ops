@@ -755,6 +755,8 @@ class PlexMediaCard extends HTMLElement {
       <style>
         :host {
           display: block;
+          container-type: inline-size;
+          container-name: plex-card;
           font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Inter, sans-serif;
           color: #f1f5f9;
         }
@@ -862,6 +864,9 @@ class PlexMediaCard extends HTMLElement {
           margin-bottom: 18px;
         }
         @media (max-width: 900px) {
+          .top-grid { grid-template-columns: 1fr; }
+        }
+        @container plex-card (max-width: 860px) {
           .top-grid { grid-template-columns: 1fr; }
         }
         .panel {
@@ -1134,7 +1139,10 @@ class PlexMediaCard extends HTMLElement {
           grid-template-columns: repeat(5, 1fr);
           gap: 6px;
         }
-        @media (max-width: 520px) {
+        @media (max-width: 340px) {
+          .preset-grid { grid-template-columns: repeat(3, 1fr); }
+        }
+        @container plex-card (max-width: 340px) {
           .preset-grid { grid-template-columns: repeat(3, 1fr); }
         }
         .preset-chip {
@@ -1234,6 +1242,9 @@ class PlexMediaCard extends HTMLElement {
           margin-bottom: 12px;
         }
         @media (max-width: 720px) {
+          .stats-grid { grid-template-columns: repeat(2, 1fr); }
+        }
+        @container plex-card (max-width: 680px) {
           .stats-grid { grid-template-columns: repeat(2, 1fr); }
         }
         .stat-tile {
@@ -1354,6 +1365,136 @@ class PlexMediaCard extends HTMLElement {
           text-align: right;
           font-size: 11px;
           color: #64748b;
+        }
+
+        /* Mobile / Narrow Container Polish */
+        @container plex-card (max-width: 520px) {
+          .shell {
+            padding: 14px;
+            border-radius: 16px;
+          }
+          .topbar {
+            gap: 10px;
+            margin-bottom: 14px;
+          }
+          .brand-mark {
+            width: 36px;
+            height: 36px;
+            border-radius: 10px;
+            font-size: 16px;
+          }
+          .brand h2 { font-size: 18px; }
+          .topbar-right {
+            width: 100%;
+            justify-content: space-between;
+          }
+          .topbar-right .segmented {
+            flex: 1;
+          }
+          .topbar-right .seg-btn {
+            flex: 1;
+            padding: 8px 10px;
+            text-align: center;
+          }
+          .btn-refresh {
+            padding: 8px 11px;
+          }
+          .top-grid {
+            gap: 12px;
+            margin-bottom: 14px;
+          }
+          .panel {
+            padding: 13px;
+            border-radius: 14px;
+          }
+          .now-card {
+            flex-wrap: wrap;
+            align-items: flex-start;
+            gap: 11px;
+            padding: 11px;
+          }
+          .poster-lg {
+            width: 60px;
+            height: 88px;
+          }
+          .now-title { font-size: 15.5px; }
+          .now-sub { font-size: 12.5px; }
+          .transport {
+            width: 100%;
+            flex-direction: row;
+            justify-content: flex-end;
+            padding-top: 8px;
+            border-top: 1px solid rgba(255, 255, 255, 0.06);
+          }
+          .btn-icon {
+            flex: 1;
+            height: 38px;
+            font-size: 14px;
+          }
+          .deck-actions {
+            flex-direction: column;
+          }
+          .btn-media-mode {
+            padding: 12px;
+          }
+          .btn-normal {
+            padding: 10px 14px;
+            text-align: center;
+          }
+          .device-pills {
+            grid-template-columns: 1fr 1fr;
+            gap: 6px;
+          }
+          .dev-pill {
+            padding: 9px 9px;
+            font-size: 11.5px;
+          }
+          .preset-grid {
+            grid-template-columns: repeat(5, 1fr);
+            gap: 5px;
+          }
+          .preset-chip {
+            padding: 7px 2px;
+            font-size: 10px;
+          }
+          .swatch {
+            width: 16px;
+            height: 16px;
+          }
+          .btn-house-off {
+            padding: 12px;
+            font-size: 12.5px;
+          }
+          .stats-grid {
+            grid-template-columns: repeat(2, 1fr);
+            gap: 8px;
+            margin-bottom: 10px;
+          }
+          .stat-tile {
+            padding: 11px 12px;
+          }
+          .stat-val { font-size: 22px; }
+          .split-card {
+            margin-bottom: 14px;
+          }
+          .watched-controls {
+            flex-direction: column;
+            align-items: stretch;
+          }
+          .watched-controls > div {
+            justify-content: space-between;
+          }
+          .search-input {
+            width: 100%;
+            min-width: 0;
+            padding: 9px 12px;
+          }
+          .watched-grid {
+            grid-template-columns: 1fr;
+          }
+          .footer-meta {
+            text-align: center;
+          }
         }
       </style>
 
