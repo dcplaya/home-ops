@@ -63,6 +63,7 @@ template:
           configured: "{{ trigger.event.data.configured | default(false) }}"
           message: "{{ trigger.event.data.message | default('') }}"
           updated: "{{ trigger.event.data.updated | default('') }}"
+          server_id: "{{ trigger.event.data.server_id | default('') }}"
           now_playing: "{{ trigger.event.data.now_playing | default([]) }}"
           up_next: "{{ trigger.event.data.up_next | default([]) }}"
           excluded_playlists: "{{ trigger.event.data.excluded_playlists | default(['Shuffie Favies']) }}"
@@ -128,6 +129,7 @@ script:
                 'status': 'Error',
                 'message': 'Unexpected sync output (rc=' ~ (plex_res.returncode | default(-1)) ~ ')',
                 'updated': now().strftime('%Y-%m-%d %H:%M:%S'),
+                'server_id': '',
                 'now_playing': [],
                 'up_next': [],
                 'excluded_playlists': ['Shuffie Favies'],
@@ -143,6 +145,7 @@ script:
           status: "{{ parsed.status }}"
           message: "{{ parsed.message }}"
           updated: "{{ parsed.updated }}"
+          server_id: "{{ parsed.server_id | default('') }}"
           now_playing: "{{ parsed.now_playing }}"
           up_next: "{{ parsed.up_next | default([]) }}"
           excluded_playlists: "{{ parsed.excluded_playlists | default(['Shuffie Favies']) }}"
@@ -246,6 +249,235 @@ script:
       - action: input_boolean.turn_on
         target:
           entity_id: input_boolean.living_room_media_mode
+
+  plex_play_on_shield:
+    alias: "Plex Media - Play in Shield Plex App (No Cast)"
+    description: >-
+      Wakes the NVIDIA Shield if needed, opens the native Plex Android TV app
+      (never Google Cast), and starts playback of the chosen movie or episode.
+    icon: mdi:play-box-outline
+    mode: single
+    fields:
+      rating_key:
+        description: "Plex metadata rating_key for the episode or movie"
+        default: ""
+      media_type:
+        description: "episode or movie"
+        default: "episode"
+      show_title:
+        description: "TV show name (for episodes)"
+        default: ""
+      title:
+        description: "Episode or movie title"
+        default: ""
+      season:
+        description: "Season number (for episodes)"
+        default: 0
+      episode:
+        description: "Episode number (for episodes)"
+        default: 0
+      library_name:
+        description: "Plex library name (e.g. 'TV - Shows' or 'Movies')"
+        default: ""
+      resume:
+        description: "Resume from saved playback position if available"
+        default: true
+      enable_media_mode:
+        description: "Also turn on Living Room Media Mode lighting"
+        default: false
+      shield_plex_entity:
+        description: "Optional explicit native media_player.plex_* entity for the Shield"
+        default: ""
+      shield_remote_entity:
+        description: "Optional explicit Android TV Remote entity (remote.*shield*)"
+        default: ""
+      shield_device_entity:
+        description: "Optional explicit Shield Android TV media_player entity (used only to wake/open Plex app, never to cast)"
+        default: ""
+    sequence:
+      - variables:
+          resolved_remote: >-
+            {% if shield_remote_entity | default('') | length > 0 %}
+              {{ shield_remote_entity }}
+            {% else %}
+              {% set remotes = states.remote
+                | selectattr('entity_id', 'search', 'shield')
+                | map(attribute='entity_id') | list %}
+              {{ remotes[0] if remotes else '' }}
+            {% endif %}
+          resolved_shield_dev: >-
+            {% if shield_device_entity | default('') | length > 0 %}
+              {{ shield_device_entity }}
+            {% elif states('media_player.shield_2') not in ['unknown', 'unavailable'] %}
+              media_player.shield_2
+            {% else %}
+              {% set devs = states.media_player
+                | selectattr('entity_id', 'search', 'shield')
+                | rejectattr('entity_id', 'search', '^media_player\\.plex_')
+                | map(attribute='entity_id') | list %}
+              {{ devs[0] if devs else '' }}
+            {% endif %}
+          initial_plex_client: >-
+            {% if shield_plex_entity | default('') | length > 0
+                  and states(shield_plex_entity) not in ['unknown', 'unavailable'] %}
+              {{ shield_plex_entity }}
+            {% else %}
+              {% set plex_all = states.media_player
+                | selectattr('entity_id', 'search', '^media_player\\.plex_')
+                | rejectattr('state', 'in', ['unknown', 'unavailable']) | list %}
+              {% set ns = namespace(match='') %}
+              {% for e in plex_all %}
+                {% set hay = (e.entity_id ~ ' ' ~ (e.attributes.friendly_name | default(''))) | lower %}
+                {% if not ns.match and ('shield' in hay or 'android' in hay) %}
+                  {% set ns.match = e.entity_id %}
+                {% endif %}
+              {% endfor %}
+              {{ ns.match }}
+            {% endif %}
+          plex_server_id: "{{ state_attr('sensor.plex_media_hub', 'server_id') | default('', true) }}"
+          target_library: >-
+            {% if library_name | default('') | length > 0 %}
+              {{ library_name }}
+            {% elif (media_type | default('episode') | lower) == 'movie' %}
+              Movies
+            {% else %}
+              TV - Shows
+            {% endif %}
+      # Optional: dim Living Room lights immediately if user checked Media Mode
+      - if:
+          - condition: template
+            value_template: "{{ enable_media_mode | default(false) | bool }}"
+        then:
+          - action: script.living_room_media_mode
+      # Step 1: If the native Shield Plex client isn't online yet, wake Shield and launch native Plex app (NO Cast)
+      - if:
+          - condition: template
+            value_template: "{{ initial_plex_client | trim | length == 0 }}"
+        then:
+          - choose:
+              - conditions:
+                  - condition: template
+                    value_template: "{{ resolved_remote | trim | length > 0 }}"
+                sequence:
+                  - action: remote.turn_on
+                    continue_on_error: true
+                    target:
+                      entity_id: "{{ resolved_remote | trim }}"
+                    data:
+                      activity: "com.plexapp.android"
+              - conditions:
+                  - condition: template
+                    value_template: "{{ resolved_shield_dev | trim | length > 0 }}"
+                sequence:
+                  - action: media_player.turn_on
+                    continue_on_error: true
+                    target:
+                      entity_id: "{{ resolved_shield_dev | trim }}"
+                  - delay:
+                      seconds: 2
+                  - action: media_player.select_source
+                    continue_on_error: true
+                    target:
+                      entity_id: "{{ resolved_shield_dev | trim }}"
+                    data:
+                      source: "Plex"
+          - delay:
+              seconds: 5
+          - action: plex.scan_for_clients
+            continue_on_error: true
+          - delay:
+              seconds: 2
+      # Step 2: Re-check for the native Shield Plex client (media_player.plex_*)
+      - variables:
+          active_plex_client: >-
+            {% if shield_plex_entity | default('') | length > 0
+                  and states(shield_plex_entity) not in ['unknown', 'unavailable'] %}
+              {{ shield_plex_entity }}
+            {% else %}
+              {% set plex_all = states.media_player
+                | selectattr('entity_id', 'search', '^media_player\\.plex_')
+                | rejectattr('state', 'in', ['unknown', 'unavailable']) | list %}
+              {% set ns = namespace(match='') %}
+              {% for e in plex_all %}
+                {% set hay = (e.entity_id ~ ' ' ~ (e.attributes.friendly_name | default(''))) | lower %}
+                {% if not ns.match and ('shield' in hay or 'android' in hay) %}
+                  {% set ns.match = e.entity_id %}
+                {% endif %}
+              {% endfor %}
+              {{ ns.match }}
+            {% endif %}
+          resume_flag: "{{ 1 if (resume | default(true) | bool) else 0 }}"
+      # Step 3: Start playback natively in the Shield Plex app (or deep-link into native Plex app)
+      - choose:
+          # Preferred: Play episode via native Plex client entity with resume support
+          - conditions:
+              - condition: template
+                value_template: >-
+                  {{ active_plex_client | trim | length > 0
+                     and (media_type | default('episode') | lower) == 'episode'
+                     and (show_title | default('') | length > 0)
+                     and (season | int(0) > 0)
+                     and (episode | int(0) > 0) }}
+            sequence:
+              - action: media_player.play_media
+                target:
+                  entity_id: "{{ active_plex_client | trim }}"
+                data:
+                  media_content_type: episode
+                  media_content_id: >-
+                    {{ {
+                      'library_name': target_library | trim,
+                      'show_name': show_title,
+                      'season_number': season | int,
+                      'episode_number': episode | int,
+                      'resume': resume_flag | int
+                    } | tojson }}
+          # Preferred: Play movie via native Plex client entity with resume support
+          - conditions:
+              - condition: template
+                value_template: >-
+                  {{ active_plex_client | trim | length > 0
+                     and (media_type | default('') | lower) == 'movie'
+                     and (title | default('') | length > 0) }}
+            sequence:
+              - action: media_player.play_media
+                target:
+                  entity_id: "{{ active_plex_client | trim }}"
+                data:
+                  media_content_type: movie
+                  media_content_id: >-
+                    {{ {
+                      'library_name': target_library | trim,
+                      'title': title,
+                      'resume': resume_flag | int
+                    } | tojson }}
+          # Direct rating_key on native Plex client entity
+          - conditions:
+              - condition: template
+                value_template: >-
+                  {{ active_plex_client | trim | length > 0
+                     and (rating_key | default('') | string | length > 0) }}
+            sequence:
+              - action: media_player.play_media
+                target:
+                  entity_id: "{{ active_plex_client | trim }}"
+                data:
+                  media_content_type: plex
+                  media_content_id: "{{ rating_key | string }}"
+          # Native Android TV Plex app deep-link fallback (still NO Cast)
+          - conditions:
+              - condition: template
+                value_template: >-
+                  {{ resolved_remote | trim | length > 0
+                     and (plex_server_id | trim | length > 0)
+                     and (rating_key | default('') | string | length > 0) }}
+            sequence:
+              - action: remote.turn_on
+                target:
+                  entity_id: "{{ resolved_remote | trim }}"
+                data:
+                  activity: >-
+                    plex://server://{{ plex_server_id | trim }}/com.plexapp.plugins.library/library/metadata/{{ rating_key | string }}
 
   living_room_normal_mode:
     alias: "Living Room - Normal Lighting"

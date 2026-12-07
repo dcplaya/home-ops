@@ -76,9 +76,43 @@ class PlexMediaCard extends HTMLElement {
     this._lastSig = "";
     this._refreshing = false;
     this._pendingBrightness = null;
+    this._playModalItem = null;
+    this._playTargetId = "shield_plex";
+    this._playResume = true;
+    this._playMediaMode = false;
+    this._playLaunching = false;
+    this._renderedUpNext = [];
+    this._renderedWatched = [];
+    this._onKeyDown = (e) => {
+      if (e.key === "Escape" && this._playModalItem) {
+        this._playModalItem = null;
+        this._playLaunching = false;
+        this._render();
+      }
+    };
+  }
+
+  connectedCallback() {
+    window.addEventListener("keydown", this._onKeyDown);
+  }
+
+  disconnectedCallback() {
+    window.removeEventListener("keydown", this._onKeyDown);
   }
 
   setConfig(config) {
+    const defaultTargets = [
+      {
+        id: "shield_plex",
+        name: "NVIDIA Shield TV",
+        room: "Living Room",
+        method: "Plex App (Native • No Cast)",
+        script: "plex_play_on_shield",
+        plex_entity: "",
+        remote_entity: "",
+        device_entity: "media_player.shield_2",
+      },
+    ];
     this._config = {
       title: "Plex Media Hub",
       hub_entity: "sensor.plex_media_hub",
@@ -88,8 +122,13 @@ class PlexMediaCard extends HTMLElement {
       fan_light_entity: "light.living_room_fan_light_light",
       ceiling_light_entity: "light.grouplivingroomcanlights",
       other_lights_sensor: "sensor.other_indoor_lights_on",
+      play_targets: defaultTargets,
       ...config,
     };
+    if (!Array.isArray(this._config.play_targets) || !this._config.play_targets.length) {
+      this._config.play_targets = defaultTargets;
+    }
+    this._playTargetId = this._config.play_targets[0].id;
     this._lastSig = "";
     this._render();
   }
@@ -109,6 +148,37 @@ class PlexMediaCard extends HTMLElement {
 
   _getState(entityId) {
     return this._hass?.states?.[entityId] || null;
+  }
+
+  _findShieldPlexClient(target) {
+    if (!this._hass?.states) return "";
+    if (target?.plex_entity) {
+      const st = this._hass.states[target.plex_entity];
+      if (st && st.state !== "unavailable" && st.state !== "unknown") {
+        return target.plex_entity;
+      }
+    }
+    for (const [eid, st] of Object.entries(this._hass.states)) {
+      if (!eid.startsWith("media_player.plex_")) continue;
+      if (st.state === "unavailable" || st.state === "unknown") continue;
+      const hay = `${eid} ${st.attributes?.friendly_name || ""}`.toLowerCase();
+      if (hay.includes("shield") || hay.includes("android")) {
+        return eid;
+      }
+    }
+    return "";
+  }
+
+  _openPlayModal(item) {
+    if (!item) return;
+    const pct = Number(item.progress_percent || 0);
+    this._playModalItem = item;
+    this._playTargetId = this._config.play_targets[0]?.id || "shield_plex";
+    this._playResume = pct >= 5 && pct < 90;
+    this._playMediaMode = false;
+    this._playLaunching = false;
+    this._lastSig = this._computeSignature();
+    this._render();
   }
 
   _getLiveHaPlexPlayers() {
@@ -212,6 +282,8 @@ class PlexMediaCard extends HTMLElement {
       unf: this._upNextFilter,
       filt: this._mediaFilter,
       ref: this._refreshing,
+      mdl: this._playModalItem ? this._playModalItem.id : "",
+      pl: this._playLaunching,
     });
   }
 
@@ -555,6 +627,7 @@ class PlexMediaCard extends HTMLElement {
       if (this._upNextFilter !== "all" && item.kind !== this._upNextFilter) return false;
       return true;
     });
+    this._renderedUpNext = filtered;
 
     if (!filtered.length) {
       return `
@@ -567,7 +640,7 @@ class PlexMediaCard extends HTMLElement {
     return `
       <div class="upnext-grid">
         ${filtered
-          .map((item) => {
+          .map((item, idx) => {
             const isInProg = item.kind === "in_progress";
             const userCls = item.profile === "cara" ? "badge-cara" : "badge-drew";
             const pct = Math.min(100, Math.max(0, Number(item.progress_percent || 0)));
@@ -594,8 +667,18 @@ class PlexMediaCard extends HTMLElement {
               `;
 
             return `
-              <div class="upnext-card ${isInProg ? "is-progress" : "is-next"}">
-                ${this._renderPoster(posterItem, false)}
+              <div
+                class="upnext-card clickable-media ${isInProg ? "is-progress" : "is-next"}"
+                role="button"
+                tabindex="0"
+                data-play-source="up_next"
+                data-play-index="${idx}"
+                title="Click to play on NVIDIA Shield (Plex App)"
+              >
+                <div class="poster-wrap">
+                  ${this._renderPoster(posterItem, false)}
+                  <span class="poster-play-badge" aria-hidden="true">▶</span>
+                </div>
                 <div class="upnext-info">
                   <div class="upnext-badges">
                     <span class="pill-upnext ${isInProg ? "in-progress" : "next-up"}">
@@ -626,6 +709,7 @@ class PlexMediaCard extends HTMLElement {
       }
       return true;
     });
+    this._renderedWatched = filtered;
 
     if (!filtered.length) {
       return `
@@ -638,7 +722,7 @@ class PlexMediaCard extends HTMLElement {
     return `
       <div class="watched-grid">
         ${filtered
-          .map((item) => {
+          .map((item, idx) => {
             const isEp = item.media_type === "episode";
             const primary = isEp ? item.show_title || item.title : item.title;
             const secondary = isEp
@@ -648,8 +732,18 @@ class PlexMediaCard extends HTMLElement {
             const pct = Math.min(100, Math.max(0, Number(item.percent_complete || 0)));
 
             return `
-              <div class="watched-item">
-                ${this._renderPoster(item, false)}
+              <div
+                class="watched-item clickable-media"
+                role="button"
+                tabindex="0"
+                data-play-source="watched"
+                data-play-index="${idx}"
+                title="Click to play on NVIDIA Shield (Plex App)"
+              >
+                <div class="poster-wrap">
+                  ${this._renderPoster(item, false)}
+                  <span class="poster-play-badge" aria-hidden="true">▶</span>
+                </div>
                 <div class="watched-info">
                   <div class="watched-head">
                     <span class="watched-title" title="${this._esc(primary)}">${this._esc(primary)}</span>
@@ -668,6 +762,117 @@ class PlexMediaCard extends HTMLElement {
             `;
           })
           .join("")}
+      </div>
+    `;
+  }
+
+  _renderPlayModal() {
+    const item = this._playModalItem;
+    if (!item) return "";
+
+    const isEp = item.media_type === "episode" || Boolean(item.show_title);
+    const primary = isEp ? item.show_title || item.title : item.title;
+    const epTitle = item.episode_title || item.title || "";
+    const secondary = isEp
+      ? `${item.episode_code ? item.episode_code + " • " : ""}${epTitle}`
+      : `${item.year || "Movie"}${item.duration_min ? ` • ${item.duration_min}m` : ""}`;
+    const pct = Number(item.progress_percent || 0);
+    const hasResume = pct >= 5 && pct < 90;
+    const mmOn = this._getState(this._config.media_mode_entity)?.state === "on";
+    const activeTarget =
+      this._config.play_targets.find((t) => t.id === this._playTargetId) ||
+      this._config.play_targets[0];
+
+    const targetsHtml = this._config.play_targets
+      .map((t) => {
+        const selected = t.id === activeTarget.id;
+        const activeClient = this._findShieldPlexClient(t);
+        const statusHtml = activeClient
+          ? `<span class="target-status ready"><span class="dot"></span>Plex App Active</span>`
+          : `<span class="target-status wake"><span class="dot"></span>Will Launch Plex App</span>`;
+        return `
+          <button
+            type="button"
+            class="target-option ${selected ? "selected" : ""}"
+            data-select-target="${this._esc(t.id)}"
+          >
+            <div class="target-icon">📺</div>
+            <div class="target-body">
+              <div class="target-top">
+                <span class="target-name">${this._esc(t.name)}</span>
+                <span class="target-app-badge">Plex App</span>
+              </div>
+              <div class="target-sub">${this._esc(t.room)} • ${this._esc(t.method)}</div>
+              <div class="target-meta">${statusHtml}</div>
+            </div>
+            <div class="target-check" aria-hidden="true">${selected ? "✓" : ""}</div>
+          </button>
+        `;
+      })
+      .join("");
+
+    const resumeControls = hasResume
+      ? `
+        <div class="modal-section">
+          <div class="sub-label">Playback Position</div>
+          <div class="segmented modal-seg">
+            <button type="button" class="seg-btn ${this._playResume ? "active" : ""}" data-resume="true">▶ Resume (${pct}%)</button>
+            <button type="button" class="seg-btn ${!this._playResume ? "active" : ""}" data-resume="false">↺ Start Over</button>
+          </div>
+        </div>
+      `
+      : "";
+
+    const lightingRow = mmOn
+      ? `<div class="modal-hint">🍿 Living Room Media Mode is already active.</div>`
+      : `
+        <label class="modal-check">
+          <input type="checkbox" data-action="modal-media-mode" ${this._playMediaMode ? "checked" : ""} />
+          <span>🍿 Also turn on Living Room Media Mode</span>
+        </label>
+      `;
+
+    const posterItem = {
+      media_type: isEp ? "episode" : "movie",
+      title: epTitle || primary,
+      show_title: isEp ? primary : "",
+    };
+
+    return `
+      <div class="play-modal-backdrop" data-action="close-modal">
+        <div class="play-modal" role="dialog" aria-modal="true" aria-label="Choose where to play">
+          <div class="modal-header">
+            ${this._renderPoster(posterItem, false)}
+            <div class="modal-title-wrap">
+              <div class="modal-eyebrow">Play via Plex App (No Cast)</div>
+              <div class="modal-title">${this._esc(primary)}</div>
+              <div class="modal-sub">${this._esc(secondary)}</div>
+            </div>
+            <button type="button" class="modal-close" data-action="close-modal" aria-label="Close">✕</button>
+          </div>
+
+          <div class="modal-section">
+            <div class="sub-label">Where do you want to play?</div>
+            <div class="target-list">
+              ${targetsHtml}
+            </div>
+          </div>
+
+          ${resumeControls}
+          ${lightingRow}
+
+          <div class="modal-footer">
+            <button type="button" class="btn-modal-cancel" data-action="close-modal">Cancel</button>
+            <button
+              type="button"
+              class="btn-modal-play"
+              data-action="confirm-play"
+              ${this._playLaunching ? "disabled" : ""}
+            >
+              ${this._playLaunching ? "Launching Plex App…" : `▶ Play on ${this._esc(activeTarget.name)}`}
+            </button>
+          </div>
+        </div>
       </div>
     `;
   }
@@ -707,7 +912,89 @@ class PlexMediaCard extends HTMLElement {
         const wrap = root.querySelector(".watched-wrap");
         const hub = this._getState(this._config.hub_entity);
         const watched = Array.isArray(hub?.attributes?.watched) ? hub.attributes.watched : [];
-        if (wrap) wrap.innerHTML = this._renderWatched(watched);
+        if (wrap) {
+          wrap.innerHTML = this._renderWatched(watched);
+          this._bindPlayCards(wrap);
+        }
+      });
+    }
+
+    this._bindPlayCards(root);
+
+    // Modal controls
+    const backdrop = root.querySelector(".play-modal-backdrop");
+    if (backdrop) {
+      backdrop.addEventListener("click", (e) => {
+        if (e.target === backdrop) {
+          this._playModalItem = null;
+          this._playLaunching = false;
+          this._lastSig = this._computeSignature();
+          this._render();
+        }
+      });
+    }
+    root.querySelectorAll('[data-action="close-modal"]').forEach((btn) => {
+      if (btn.classList.contains("play-modal-backdrop")) return;
+      btn.addEventListener("click", () => {
+        this._playModalItem = null;
+        this._playLaunching = false;
+        this._lastSig = this._computeSignature();
+        this._render();
+      });
+    });
+    root.querySelectorAll("[data-select-target]").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        this._playTargetId = btn.getAttribute("data-select-target") || this._playTargetId;
+        this._render();
+      });
+    });
+    root.querySelectorAll("[data-resume]").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        this._playResume = btn.getAttribute("data-resume") === "true";
+        this._render();
+      });
+    });
+    const mmCheck = root.querySelector('[data-action="modal-media-mode"]');
+    if (mmCheck) {
+      mmCheck.addEventListener("change", (e) => {
+        this._playMediaMode = Boolean(e.target.checked);
+      });
+    }
+    const confirmPlayBtn = root.querySelector('[data-action="confirm-play"]');
+    if (confirmPlayBtn) {
+      confirmPlayBtn.addEventListener("click", () => {
+        const item = this._playModalItem;
+        if (!item || this._playLaunching) return;
+        const target =
+          this._config.play_targets.find((t) => t.id === this._playTargetId) ||
+          this._config.play_targets[0];
+        const isEp = item.media_type === "episode" || Boolean(item.show_title);
+
+        this._playLaunching = true;
+        this._lastSig = this._computeSignature();
+        this._render();
+
+        this._call("script", target.script || "plex_play_on_shield", {
+          rating_key: String(item.rating_key || ""),
+          media_type: isEp ? "episode" : "movie",
+          show_title: isEp ? item.show_title || "" : "",
+          title: isEp ? item.episode_title || item.title || "" : item.title || "",
+          season: Number(item.season || 0),
+          episode: Number(item.episode || 0),
+          library_name: item.library_name || (isEp ? "TV - Shows" : "Movies"),
+          resume: Boolean(this._playResume),
+          enable_media_mode: Boolean(this._playMediaMode),
+          shield_plex_entity: target.plex_entity || "",
+          shield_remote_entity: target.remote_entity || "",
+          shield_device_entity: target.device_entity || "",
+        });
+
+        window.setTimeout(() => {
+          this._playLaunching = false;
+          this._playModalItem = null;
+          this._lastSig = this._computeSignature();
+          this._render();
+        }, 900);
       });
     }
 
@@ -814,6 +1101,26 @@ class PlexMediaCard extends HTMLElement {
       btn.addEventListener("click", () => {
         const eid = btn.getAttribute("data-entity");
         if (eid) this._call("media_player", "media_stop", { entity_id: eid });
+      });
+    });
+  }
+
+  _bindPlayCards(container) {
+    container.querySelectorAll("[data-play-source]").forEach((el) => {
+      const open = () => {
+        const src = el.getAttribute("data-play-source");
+        const idx = Number(el.getAttribute("data-play-index"));
+        const list = src === "up_next" ? this._renderedUpNext : this._renderedWatched;
+        if (Number.isInteger(idx) && list[idx]) {
+          this._openPlayModal(list[idx]);
+        }
+      };
+      el.addEventListener("click", open);
+      el.addEventListener("keydown", (e) => {
+        if (e.key === "Enter" || e.key === " ") {
+          e.preventDefault();
+          open();
+        }
       });
     });
   }
@@ -1590,6 +1897,258 @@ class PlexMediaCard extends HTMLElement {
           color: #64748b;
         }
 
+        /* Click-to-Play Cards & Target Modal */
+        .clickable-media {
+          cursor: pointer;
+          position: relative;
+        }
+        .clickable-media:focus-visible {
+          outline: 2px solid #e5a00d;
+          outline-offset: 2px;
+        }
+        .poster-wrap {
+          position: relative;
+          flex-shrink: 0;
+        }
+        .poster-play-badge {
+          position: absolute;
+          inset: 0;
+          border-radius: 8px;
+          background: rgba(7, 10, 15, 0.56);
+          display: grid;
+          place-items: center;
+          color: #fbbf24;
+          font-size: 16px;
+          opacity: 0;
+          transition: opacity 0.16s ease;
+        }
+        .clickable-media:hover .poster-play-badge,
+        .clickable-media:focus-visible .poster-play-badge {
+          opacity: 1;
+        }
+        .play-modal-backdrop {
+          position: fixed;
+          inset: 0;
+          z-index: 9999;
+          background: rgba(4, 7, 13, 0.72);
+          backdrop-filter: blur(8px);
+          -webkit-backdrop-filter: blur(8px);
+          display: flex;
+          align-items: center;
+          justify-content: center;
+          padding: 16px;
+        }
+        .play-modal {
+          width: 100%;
+          max-width: 440px;
+          background: linear-gradient(160deg, #131a27, #0d1117);
+          border: 1px solid rgba(229, 160, 13, 0.34);
+          border-radius: 18px;
+          padding: 18px;
+          box-shadow: 0 28px 70px rgba(0, 0, 0, 0.65);
+          color: #f1f5f9;
+        }
+        .modal-header {
+          display: flex;
+          align-items: center;
+          gap: 12px;
+          margin-bottom: 16px;
+        }
+        .modal-title-wrap {
+          flex: 1;
+          min-width: 0;
+        }
+        .modal-eyebrow {
+          font-size: 10.5px;
+          font-weight: 700;
+          text-transform: uppercase;
+          letter-spacing: 0.08em;
+          color: #fbbf24;
+          margin-bottom: 2px;
+        }
+        .modal-title {
+          font-size: 17px;
+          font-weight: 700;
+          white-space: nowrap;
+          overflow: hidden;
+          text-overflow: ellipsis;
+        }
+        .modal-sub {
+          font-size: 12.5px;
+          color: #94a3b8;
+          margin-top: 2px;
+          white-space: nowrap;
+          overflow: hidden;
+          text-overflow: ellipsis;
+        }
+        .modal-close {
+          width: 32px;
+          height: 32px;
+          border-radius: 10px;
+          border: 1px solid rgba(255, 255, 255, 0.1);
+          background: rgba(255, 255, 255, 0.05);
+          color: #cbd5e1;
+          cursor: pointer;
+          font-size: 14px;
+          flex-shrink: 0;
+        }
+        .modal-close:hover { background: rgba(255, 255, 255, 0.12); color: #fff; }
+        .modal-section {
+          margin-bottom: 14px;
+        }
+        .target-list {
+          display: flex;
+          flex-direction: column;
+          gap: 8px;
+        }
+        .target-option {
+          width: 100%;
+          display: flex;
+          align-items: center;
+          gap: 12px;
+          text-align: left;
+          padding: 12px;
+          border-radius: 13px;
+          border: 1px solid rgba(255, 255, 255, 0.1);
+          background: rgba(15, 23, 42, 0.72);
+          color: #f1f5f9;
+          cursor: pointer;
+          transition: all 0.15s ease;
+        }
+        .target-option.selected {
+          border-color: #e5a00d;
+          background: linear-gradient(135deg, rgba(229, 160, 13, 0.16), rgba(15, 23, 42, 0.85));
+          box-shadow: 0 0 18px rgba(229, 160, 13, 0.2);
+        }
+        .target-icon {
+          width: 38px;
+          height: 38px;
+          border-radius: 10px;
+          background: rgba(255, 255, 255, 0.06);
+          display: grid;
+          place-items: center;
+          font-size: 19px;
+          flex-shrink: 0;
+        }
+        .target-body { flex: 1; min-width: 0; }
+        .target-top {
+          display: flex;
+          align-items: center;
+          gap: 7px;
+          flex-wrap: wrap;
+        }
+        .target-name { font-size: 14px; font-weight: 700; }
+        .target-app-badge {
+          font-size: 10px;
+          font-weight: 700;
+          padding: 2px 7px;
+          border-radius: 999px;
+          background: rgba(229, 160, 13, 0.2);
+          color: #fde68a;
+          border: 1px solid rgba(229, 160, 13, 0.4);
+        }
+        .target-sub {
+          font-size: 11.5px;
+          color: #94a3b8;
+          margin-top: 2px;
+        }
+        .target-meta { margin-top: 5px; }
+        .target-status {
+          display: inline-flex;
+          align-items: center;
+          gap: 5px;
+          font-size: 11px;
+          font-weight: 600;
+        }
+        .target-status .dot {
+          width: 6px;
+          height: 6px;
+          border-radius: 50%;
+        }
+        .target-status.ready { color: #4ade80; }
+        .target-status.ready .dot { background: #4ade80; }
+        .target-status.wake { color: #fbbf24; }
+        .target-status.wake .dot { background: #fbbf24; }
+        .target-check {
+          width: 22px;
+          height: 22px;
+          border-radius: 50%;
+          border: 1px solid rgba(229, 160, 13, 0.5);
+          background: rgba(229, 160, 13, 0.18);
+          color: #fbbf24;
+          display: grid;
+          place-items: center;
+          font-size: 12px;
+          font-weight: 800;
+          flex-shrink: 0;
+        }
+        .modal-seg {
+          width: 100%;
+        }
+        .modal-seg .seg-btn {
+          flex: 1;
+          text-align: center;
+        }
+        .modal-check {
+          display: flex;
+          align-items: center;
+          gap: 9px;
+          padding: 10px 12px;
+          border-radius: 11px;
+          background: rgba(255, 255, 255, 0.04);
+          border: 1px solid rgba(255, 255, 255, 0.07);
+          font-size: 12.5px;
+          color: #e2e8f0;
+          cursor: pointer;
+          margin-bottom: 16px;
+        }
+        .modal-check input {
+          accent-color: #e5a00d;
+          width: 15px;
+          height: 15px;
+          cursor: pointer;
+        }
+        .modal-hint {
+          font-size: 12px;
+          color: #86efac;
+          padding: 8px 11px;
+          border-radius: 10px;
+          background: rgba(34, 197, 94, 0.1);
+          border: 1px solid rgba(74, 222, 128, 0.25);
+          margin-bottom: 16px;
+        }
+        .modal-footer {
+          display: flex;
+          justify-content: flex-end;
+          gap: 8px;
+        }
+        .btn-modal-cancel {
+          border: 1px solid rgba(255, 255, 255, 0.12);
+          background: rgba(255, 255, 255, 0.05);
+          color: #cbd5e1;
+          border-radius: 11px;
+          padding: 10px 14px;
+          font-size: 13px;
+          font-weight: 600;
+          cursor: pointer;
+        }
+        .btn-modal-cancel:hover { background: rgba(255, 255, 255, 0.1); }
+        .btn-modal-play {
+          flex: 1;
+          border: none;
+          background: linear-gradient(135deg, #e5a00d, #f97316);
+          color: #0f172a;
+          border-radius: 11px;
+          padding: 10px 16px;
+          font-size: 13px;
+          font-weight: 800;
+          cursor: pointer;
+          box-shadow: 0 6px 20px rgba(229, 160, 13, 0.35);
+          transition: opacity 0.15s ease;
+        }
+        .btn-modal-play:hover { opacity: 0.94; }
+        .btn-modal-play:disabled { opacity: 0.65; cursor: wait; }
+
         /* Mobile / Narrow Container Polish */
         @container plex-card (max-width: 520px) {
           .shell {
@@ -1820,6 +2379,7 @@ class PlexMediaCard extends HTMLElement {
 
         ${updated ? `<div class="footer-meta">Last synced: ${this._esc(updated)}</div>` : ""}
       </div>
+      ${this._renderPlayModal()}
     `;
 
     this._bindEvents();

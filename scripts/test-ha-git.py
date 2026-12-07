@@ -349,6 +349,8 @@ class TestPlexMediaUpNext(unittest.TestCase):
             # In-progress show
             {
                 "media_type": "episode",
+                "rating_key": "207",
+                "library_name": "TV - Shows",
                 "grandparent_title": "Silo",
                 "grandparent_rating_key": "20",
                 "parent_rating_key": "21",
@@ -362,6 +364,8 @@ class TestPlexMediaUpNext(unittest.TestCase):
             # Completed episode -> should resolve S02E06 from season metadata
             {
                 "media_type": "episode",
+                "rating_key": "305",
+                "library_name": "TV - Shows",
                 "grandparent_title": "Severance",
                 "grandparent_rating_key": "30",
                 "parent_rating_key": "31",
@@ -375,6 +379,8 @@ class TestPlexMediaUpNext(unittest.TestCase):
             # Completed season finale -> should roll over to S02E01
             {
                 "media_type": "episode",
+                "rating_key": "410",
+                "library_name": "TV - Shows",
                 "grandparent_title": "Shogun",
                 "grandparent_rating_key": "40",
                 "parent_rating_key": "41",
@@ -388,18 +394,18 @@ class TestPlexMediaUpNext(unittest.TestCase):
         ]
         cache = {
             "31": [
-                {"media_index": 5, "parent_media_index": 2, "title": "Trojan's Horse", "duration": 2880000},
-                {"media_index": 6, "parent_media_index": 2, "title": "Attila", "duration": 2940000},
+                {"rating_key": "305", "media_index": 5, "parent_media_index": 2, "title": "Trojan's Horse", "duration": 2880000},
+                {"rating_key": "306", "media_index": 6, "parent_media_index": 2, "title": "Attila", "duration": 2940000},
             ],
             "41": [
-                {"media_index": 10, "parent_media_index": 1, "title": "A Dream of a Dream", "duration": 3600000},
+                {"rating_key": "410", "media_index": 10, "parent_media_index": 1, "title": "A Dream of a Dream", "duration": 3600000},
             ],
             "40": [
                 {"media_index": 1, "rating_key": "41"},
                 {"media_index": 2, "rating_key": "42"},
             ],
             "42": [
-                {"media_index": 1, "parent_media_index": 2, "title": "Season 2 Premiere", "duration": 3300000},
+                {"rating_key": "421", "media_index": 1, "parent_media_index": 2, "title": "Season 2 Premiere", "duration": 3300000},
             ],
         }
         items = plex_media.build_up_next_for_user(
@@ -415,11 +421,15 @@ class TestPlexMediaUpNext(unittest.TestCase):
         shows = [i["show_title"] for i in items]
         self.assertEqual(shows, ["Silo", "Severance", "Shogun"])
         self.assertEqual(items[0]["kind"], "in_progress")
+        self.assertEqual(items[0]["rating_key"], "207")
+        self.assertEqual(items[0]["library_name"], "TV - Shows")
         self.assertEqual(items[0]["progress_percent"], 54)
         self.assertEqual(items[1]["kind"], "next_up")
+        self.assertEqual(items[1]["rating_key"], "306")
         self.assertEqual(items[1]["episode_code"], "S02E06")
         self.assertEqual(items[1]["episode_title"], "Attila")
         self.assertEqual(items[2]["kind"], "next_up")
+        self.assertEqual(items[2]["rating_key"], "421")
         self.assertEqual(items[2]["episode_code"], "S02E01")
         self.assertEqual(items[2]["episode_title"], "Season 2 Premiere")
 

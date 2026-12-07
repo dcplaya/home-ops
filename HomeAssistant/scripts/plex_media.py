@@ -272,13 +272,19 @@ def normalize_history_item(row: dict[str, Any], profile_key: str, display_name: 
     title = str(row.get("title") or row.get("full_title") or "Untitled").strip()
     show_title = str(row.get("grandparent_title") or "").strip() if is_episode else ""
     duration_sec = safe_int(row.get("play_duration") or row.get("duration"), 0)
+    default_lib = "TV - Shows" if is_episode else "Movies"
+    library_name = str(row.get("library_name") or row.get("section_name") or default_lib).strip()
 
     return {
         "id": f"{profile_key}:{row.get('rating_key', '')}:{row.get('date', '')}",
+        "rating_key": str(row.get("rating_key") or "").strip(),
+        "library_name": library_name,
         "media_type": "episode" if is_episode else "movie",
         "title": title,
         "show_title": show_title,
         "episode_code": ep_code,
+        "season": parent_idx if is_episode else 0,
+        "episode": media_idx if is_episode else 0,
         "year": safe_int(row.get("year"), 0) or None,
         "watched_by": profile_key,
         "watched_by_name": display_name,
@@ -399,6 +405,7 @@ def build_up_next_for_user(
         watched_date = format_watched_date(watched_ts)
 
         # Case 1: In Progress (currently watching this episode, not finished)
+        library_name = str(row.get("library_name") or row.get("section_name") or "TV - Shows").strip()
         if 5 <= pct < 90:
             dur_sec = safe_int(row.get("duration") or row.get("play_duration"), 0)
             dur_min = max(1, round(dur_sec / 60)) if dur_sec > 0 else 0
@@ -406,6 +413,9 @@ def build_up_next_for_user(
             entries.append(
                 {
                     "id": f"{profile_key}:inprog:{dedup_key}",
+                    "rating_key": str(row.get("rating_key") or "").strip(),
+                    "library_name": library_name,
+                    "media_type": "episode",
                     "kind": "in_progress",
                     "show_title": show_title,
                     "episode_title": str(row.get("title") or "Untitled").strip(),
@@ -450,6 +460,9 @@ def build_up_next_for_user(
             entries.append(
                 {
                     "id": f"{profile_key}:next:{dedup_key}:{next_code}",
+                    "rating_key": str(nxt.get("rating_key") or "").strip(),
+                    "library_name": str(nxt.get("library_name") or library_name).strip(),
+                    "media_type": "episode",
                     "kind": "next_up",
                     "show_title": show_title,
                     "episode_title": str(nxt.get("title") or "Next Episode").strip(),
@@ -590,6 +603,7 @@ def fetch_media_payload(secrets: dict[str, str]) -> dict[str, Any]:
                 "up-next shows, watch history & stats."
             ),
             "updated": now_str,
+            "server_id": "",
             "now_playing": [],
             "up_next": [],
             "excluded_playlists": excluded_playlists,
@@ -611,6 +625,15 @@ def fetch_media_payload(secrets: dict[str, str]) -> dict[str, Any]:
         plex_url, plex_auth, excluded_playlists
     )
     excluded_titles.update(live_titles)
+
+    # Fetch Plex server machineIdentifier (used for native Plex app deep-link fallback on Shield)
+    server_id = ""
+    try:
+        server_info = tautulli_call(base_url, tautulli_key, "get_server_info") or {}
+        if isinstance(server_info, dict):
+            server_id = str(server_info.get("pms_identifier") or "").strip()
+    except (urllib.error.URLError, TimeoutError, RuntimeError, json.JSONDecodeError, OSError):
+        server_id = ""
 
     users_raw = tautulli_call(base_url, tautulli_key, "get_users") or []
     users_list = [u for u in users_raw if isinstance(u, dict)]
@@ -731,6 +754,7 @@ def fetch_media_payload(secrets: dict[str, str]) -> dict[str, Any]:
             f"and {len(all_watched)} recent watched items."
         ),
         "updated": now_str,
+        "server_id": server_id,
         "now_playing": now_playing,
         "up_next": all_up_next,
         "excluded_playlists": excluded_playlists,
@@ -758,6 +782,7 @@ def main() -> int:
             "status": "Error",
             "message": f"Tautulli sync failed: {exc}",
             "updated": datetime.datetime.now().strftime("%Y-%m-%d %H:%M:%S"),
+            "server_id": "",
             "now_playing": [],
             "up_next": [],
             "excluded_playlists": list(DEFAULT_EXCLUDED_PLAYLISTS),
