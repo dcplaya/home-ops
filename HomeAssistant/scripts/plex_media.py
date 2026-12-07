@@ -20,6 +20,7 @@ Outputs a single JSON document to stdout for Home Assistant's shell_command.
 from __future__ import annotations
 
 import datetime
+import hashlib
 import json
 import os
 import re
@@ -37,6 +38,13 @@ DEFAULT_TAUTULLI_URL = "https://tautulli.elcarpenter.com"
 DEFAULT_PLEX_URL = "https://plex.elcarpenter.com"
 DEFAULT_EXCLUDED_PLAYLISTS = ("Shuffie Favies",)
 HTTP_TIMEOUT = int(os.environ.get("PLEX_MEDIA_TIMEOUT", "12"))
+POSTER_CACHE_DIR = Path(
+    os.environ.get("PLEX_POSTER_DIR", str(CONFIG_DIR / "www" / "plex_posters"))
+)
+POSTER_URL_PREFIX = "/local/plex_posters"
+POSTER_TIMEOUT = int(os.environ.get("PLEX_POSTER_TIMEOUT", "5"))
+MAX_NEW_POSTERS_PER_RUN = int(os.environ.get("PLEX_MAX_NEW_POSTERS", "25"))
+MAX_CACHED_POSTERS = 200
 
 # Fallback list mirroring Kometa's "Shuffie Favies" shuffle playlist so these
 # comfort/shuffle shows stay excluded from Currently Watching & Up Next even
@@ -262,6 +270,143 @@ def format_watched_date(ts: Any) -> str:
     return dt.strftime("%Y-%m-%d")
 
 
+def select_thumb_path(item: dict[str, Any], is_episode: bool, fallback: str = "") -> str:
+    """Pick the best vertical poster thumb path from a Tautulli row (show poster for TV, movie poster for film)."""
+    keys = (
+        ("grandparent_thumb", "parent_thumb", "thumb")
+        if is_episode
+        else ("thumb", "parent_thumb", "grandparent_thumb")
+    )
+    for k in keys:
+        val = str(item.get(k) or "").strip()
+        if val.startswith("/") or val.startswith("http://") or val.startswith("https://"):
+            return val
+    fb = str(fallback or "").strip()
+    if fb.startswith("/") or fb.startswith("http://") or fb.startswith("https://"):
+        return fb
+    return ""
+
+
+def _download_image_bytes(url: str, headers: dict[str, str] | None = None) -> bytes | None:
+    req_headers = {"User-Agent": "HA-Plex-Media-UI/1.0"}
+    if headers:
+        req_headers.update(headers)
+    req = urllib.request.Request(url, headers=req_headers)
+    ctx = ssl.create_default_context()
+    try:
+        with urllib.request.urlopen(req, timeout=POSTER_TIMEOUT, context=ctx) as resp:
+            ctype = str(resp.headers.get("Content-Type") or "").lower()
+            if not ctype.startswith("image/"):
+                return None
+            data = resp.read(2_000_001)
+            if len(data) < 200 or len(data) > 2_000_000:
+                return None
+            return data
+    except (urllib.error.URLError, TimeoutError, OSError):
+        return None
+
+
+def cache_poster_image(
+    thumb_path: str,
+    base_url: str,
+    tautulli_key: str,
+    plex_url: str = "",
+    plex_auth: str = "",
+    poster_dir: Path | None = None,
+    budget: dict[str, int] | None = None,
+) -> str:
+    """Download and cache Plex/Tautulli cover art locally under /config/www/plex_posters/
+    and return its credential-free /local/plex_posters/<hash>.jpg URL."""
+    thumb = str(thumb_path or "").strip()
+    if not thumb:
+        return ""
+
+    target_dir = poster_dir or POSTER_CACHE_DIR
+    digest = hashlib.sha256(thumb.encode("utf-8")).hexdigest()[:16]
+    fname = f"{digest}.jpg"
+    dest = target_dir / fname
+
+    try:
+        if dest.is_file() and dest.stat().st_size >= 200:
+            return f"{POSTER_URL_PREFIX}/{fname}"
+    except OSError:
+        pass
+
+    if budget is not None and budget.get("remaining", 0) <= 0:
+        return ""
+
+    data: bytes | None = None
+    if base_url and tautulli_key:
+        query = urllib.parse.urlencode(
+            {
+                "apikey": tautulli_key,
+                "cmd": "pms_image_proxy",
+                "img": thumb,
+                "width": "300",
+                "height": "450",
+                "fallback": "poster",
+            }
+        )
+        data = _download_image_bytes(f"{base_url.rstrip('/')}/api/v2?{query}")
+
+    if data is None and plex_url and plex_auth and thumb.startswith("/"):
+        query = urllib.parse.urlencode(
+            {
+                "width": "300",
+                "height": "450",
+                "minSize": "1",
+                "upscale": "1",
+                "url": thumb,
+            }
+        )
+        data = _download_image_bytes(
+            f"{plex_url.rstrip('/')}/photo/:/transcode?{query}",
+            headers={"X-Plex-Token": plex_auth},
+        )
+
+    if data is None:
+        return ""
+
+    try:
+        target_dir.mkdir(parents=True, exist_ok=True)
+        tmp = target_dir / f".{fname}.tmp"
+        tmp.write_bytes(data)
+        tmp.replace(dest)
+        if budget is not None:
+            budget["remaining"] = max(0, budget.get("remaining", 0) - 1)
+        return f"{POSTER_URL_PREFIX}/{fname}"
+    except OSError:
+        return ""
+
+
+def prune_poster_cache(
+    poster_dir: Path,
+    keep_urls: set[str],
+    max_files: int = MAX_CACHED_POSTERS,
+) -> None:
+    """Keep local poster cache bounded by removing oldest unreferenced thumbnails."""
+    if not poster_dir.is_dir():
+        return
+    keep_names = {u.rsplit("/", 1)[-1] for u in keep_urls if u}
+    try:
+        jpgs = sorted(
+            (p for p in poster_dir.glob("*.jpg") if p.is_file()),
+            key=lambda p: p.stat().st_mtime,
+            reverse=True,
+        )
+    except OSError:
+        return
+    if len(jpgs) <= max_files:
+        return
+    for old in jpgs[max_files:]:
+        if old.name in keep_names:
+            continue
+        try:
+            old.unlink()
+        except OSError:
+            pass
+
+
 def normalize_history_item(row: dict[str, Any], profile_key: str, display_name: str) -> dict[str, Any]:
     media_type = str(row.get("media_type", "")).lower()
     is_episode = media_type == "episode"
@@ -293,6 +438,8 @@ def normalize_history_item(row: dict[str, Any], profile_key: str, display_name: 
         "duration_min": max(1, round(duration_sec / 60)) if duration_sec > 0 else 0,
         "percent_complete": min(100, max(0, safe_int(row.get("percent_complete"), 0))),
         "player": str(row.get("player") or "").strip(),
+        "_thumb": select_thumb_path(row, is_episode),
+        "poster_url": "",
     }
 
 
@@ -431,6 +578,8 @@ def build_up_next_for_user(
                     "last_watched_ts": watched_ts,
                     "last_watched_date": watched_date,
                     "last_episode_code": ep_code,
+                    "_thumb": select_thumb_path(row, is_episode=True),
+                    "poster_url": "",
                 }
             )
             continue
@@ -478,6 +627,12 @@ def build_up_next_for_user(
                     "last_watched_ts": watched_ts,
                     "last_watched_date": watched_date,
                     "last_episode_code": ep_code,
+                    "_thumb": select_thumb_path(
+                        nxt,
+                        is_episode=True,
+                        fallback=select_thumb_path(row, is_episode=True),
+                    ),
+                    "poster_url": "",
                 }
             )
 
@@ -557,6 +712,8 @@ def normalize_session(sess: dict[str, Any], user_map: dict[str, str]) -> dict[st
         "duration_min": round(duration_ms / 60000) if duration_ms > 0 else 0,
         "resolution": resolution,
         "decision": decision.title() if decision else "",
+        "_thumb": select_thumb_path(sess, is_episode),
+        "poster_url": "",
     }
 
 
@@ -718,6 +875,33 @@ def fetch_media_payload(secrets: dict[str, str]) -> dict[str, Any]:
     # Sort combined watched list newest-first and cap at 40 entries for snappy HA attributes
     all_watched.sort(key=lambda item: item["watched_ts"], reverse=True)
     all_watched = all_watched[:40]
+
+    # Cache cover art locally under /config/www/plex_posters/ in priority order:
+    # Now Playing -> Currently Watching & Up Next -> Watched History
+    poster_budget = {"remaining": MAX_NEW_POSTERS_PER_RUN}
+    resolved_thumbs: dict[str, str] = {}
+    used_poster_urls: set[str] = set()
+    for collection in (now_playing, all_up_next, all_watched):
+        for item in collection:
+            thumb = str(item.pop("_thumb", "") or "")
+            if not thumb:
+                continue
+            if thumb not in resolved_thumbs:
+                resolved_thumbs[thumb] = cache_poster_image(
+                    thumb_path=thumb,
+                    base_url=base_url,
+                    tautulli_key=tautulli_key,
+                    plex_url=plex_url,
+                    plex_auth=plex_auth,
+                    poster_dir=POSTER_CACHE_DIR,
+                    budget=poster_budget,
+                )
+            poster_url = resolved_thumbs[thumb]
+            if poster_url:
+                item["poster_url"] = poster_url
+                used_poster_urls.add(poster_url)
+
+    prune_poster_cache(POSTER_CACHE_DIR, used_poster_urls)
 
     # Combined stats
     combined_movies = {(w["title"], w["year"]) for w in all_watched if w["media_type"] == "movie"}

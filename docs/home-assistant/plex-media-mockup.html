@@ -475,6 +475,7 @@ class PlexMediaCard extends HTMLElement {
         return {
           ...sess,
           entity_id: matched?.entity_id || sess.entity_id || "",
+          poster_url: sess.poster_url || matched?.entity_picture || sess.entity_picture || "",
           entity_picture: matched?.entity_picture || sess.entity_picture || "",
         };
       });
@@ -494,13 +495,22 @@ class PlexMediaCard extends HTMLElement {
       .map((p) => `${p.entity_id}:${p.state}:${p.title}:${p.progress_percent}`)
       .join(",");
 
+    const hubNow = Array.isArray(hub?.attributes?.now_playing) ? hub.attributes.now_playing : [];
+    const hubUp = Array.isArray(hub?.attributes?.up_next) ? hub.attributes.up_next : [];
+    const hubWatched = Array.isArray(hub?.attributes?.watched) ? hub.attributes.watched : [];
+    const posterCount =
+      hubNow.filter((x) => x.poster_url).length +
+      hubUp.filter((x) => x.poster_url).length +
+      hubWatched.filter((x) => x.poster_url).length;
+
     return JSON.stringify({
       h: hub?.state,
       hu: hub?.attributes?.updated,
       hc: hub?.attributes?.configured,
-      hn: (hub?.attributes?.now_playing || []).length,
-      hu_next: (hub?.attributes?.up_next || []).length,
-      hw: (hub?.attributes?.watched || []).length,
+      hn: hubNow.length,
+      hu_next: hubUp.length,
+      hw: hubWatched.length,
+      pc: posterCount,
       mm: mm?.state,
       pr: preset?.state,
       br: bright?.state,
@@ -570,15 +580,17 @@ class PlexMediaCard extends HTMLElement {
     const [c1, c2, c3] = this._paletteForTitle(labelTitle);
     const initials = this._initialsForTitle(labelTitle);
     const cls = large ? "poster-lg" : "poster-sm";
-    if (item.entity_picture) {
-      return `<div class="${cls}" style="background-image:url('${this._esc(item.entity_picture)}');background-size:cover;background-position:center;"></div>`;
-    }
+    const imgUrl = item.poster_url || item.entity_picture || "";
     const kindTag = item.media_type === "episode" ? "TV" : "FILM";
+    const imgTag = imgUrl
+      ? `<img class="poster-img" src="${this._esc(imgUrl)}" alt="" loading="lazy" onerror="this.remove()" />`
+      : "";
     return `
       <div class="${cls} poster-art" style="background:linear-gradient(145deg, ${c1}, ${c2});">
         <span class="poster-accent" style="background:${c3};"></span>
         <span class="poster-initials">${this._esc(initials)}</span>
         <span class="poster-kind">${kindTag}</span>
+        ${imgTag}
       </div>
     `;
   }
@@ -882,6 +894,7 @@ class PlexMediaCard extends HTMLElement {
               media_type: "episode",
               title: item.episode_title || item.show_title,
               show_title: item.show_title,
+              poster_url: item.poster_url || "",
             };
             const footer = isInProg
               ? `
@@ -1069,6 +1082,7 @@ class PlexMediaCard extends HTMLElement {
       media_type: isEp ? "episode" : "movie",
       title: epTitle || primary,
       show_title: isEp ? primary : "",
+      poster_url: item.poster_url || item.entity_picture || "",
     };
 
     return `
@@ -1574,6 +1588,15 @@ class PlexMediaCard extends HTMLElement {
           letter-spacing: 0.1em;
           color: rgba(255, 255, 255, 0.65);
           margin-top: 2px;
+        }
+        .poster-img {
+          position: absolute;
+          inset: 0;
+          width: 100%;
+          height: 100%;
+          object-fit: cover;
+          display: block;
+          border-radius: inherit;
         }
         .now-body { flex: 1; min-width: 0; }
         .now-top {
@@ -2635,6 +2658,37 @@ if (!window.customCards.some((c) => c.type === "plex-media-card")) {
   </script>
 
   <script>
+    function makePosterArt(title, sub, c1, c2, accent) {
+      const esc = (s) => String(s).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+      const svg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 200 300">`
+        + `<defs><linearGradient id="g" x1="0" y1="0" x2="1" y2="1">`
+        + `<stop offset="0%" stop-color="${c1}"/><stop offset="100%" stop-color="${c2}"/></linearGradient>`
+        + `<radialGradient id="r" cx="50%" cy="38%" r="46%"><stop offset="0%" stop-color="${accent}" stop-opacity="0.7"/>`
+        + `<stop offset="100%" stop-color="${accent}" stop-opacity="0"/></radialGradient></defs>`
+        + `<rect width="200" height="300" fill="url(#g)"/>`
+        + `<rect width="200" height="300" fill="url(#r)"/>`
+        + `<circle cx="100" cy="112" r="54" fill="${accent}" fill-opacity="0.22" stroke="${accent}" stroke-opacity="0.65" stroke-width="2"/>`
+        + `<path d="M0 225 Q100 185 200 220 L200 300 L0 300 Z" fill="#070a0f" fill-opacity="0.58"/>`
+        + `<text x="100" y="252" text-anchor="middle" fill="#f8fafc" font-family="system-ui,sans-serif" font-weight="800" font-size="18">${esc(title)}</text>`
+        + `<text x="100" y="274" text-anchor="middle" fill="${accent}" font-family="system-ui,sans-serif" font-weight="700" font-size="11" letter-spacing="1.5">${esc(sub)}</text>`
+        + `</svg>`;
+      return "data:image/svg+xml;charset=utf-8," + encodeURIComponent(svg);
+    }
+
+    const POSTERS = {
+      "Dune: Part Two": makePosterArt("DUNE: PART II", "2024 • 4K HDR", "#3b1d0a", "#0f172a", "#f59e0b"),
+      "Severance": makePosterArt("SEVERANCE", "LUMON • TV", "#062c2b", "#0f172a", "#2dd4bf"),
+      "Silo": makePosterArt("SILO", "SEASON 2 • TV", "#2c1f0e", "#111827", "#fbbf24"),
+      "Slow Horses": makePosterArt("SLOW HORSES", "SLOUGH HOUSE", "#1e1b2e", "#0f172a", "#f97316"),
+      "The Bear": makePosterArt("THE BEAR", "CHICAGO • TV", "#0d2538", "#0f172a", "#38bdf8"),
+      "Shogun": makePosterArt("SHOGUN", "FX • SERIES", "#381212", "#0f172a", "#f87171"),
+      "The White Lotus": makePosterArt("WHITE LOTUS", "RESORT • TV", "#1b2e26", "#0f172a", "#34d399"),
+      "Interstellar": makePosterArt("INTERSTELLAR", "2014 • IMAX", "#0a192f", "#020617", "#60a5fa"),
+      "Oppenheimer": makePosterArt("OPPENHEIMER", "2023 • 70MM", "#431407", "#09090b", "#fb923c"),
+      "Ted Lasso": makePosterArt("TED LASSO", "AFC RICHMOND", "#1e3a5f", "#0f172a", "#facc15"),
+      "Knives Out": makePosterArt("KNIVES OUT", "MYSTERY", "#2e1a1a", "#0f172a", "#f472b6"),
+    };
+
     const PRESET_RGB = {
       "Cinema Amber": [255, 138, 43],
       "Midnight Indigo": [42, 66, 198],
@@ -2712,6 +2766,12 @@ if (!window.customCards.some((c) => c.type === "plex-media-card")) {
         decision: "Direct Play",
       },
     ];
+
+
+    for (const item of [...SAMPLE_UP_NEXT, ...SAMPLE_WATCHED, ...SESSIONS_MOVIE, ...SESSIONS_DUAL]) {
+      const key = item.show_title || item.title;
+      if (POSTERS[key]) item.poster_url = POSTERS[key];
+    }
 
     let toastTimer = null;
     function showToast(msg) {
@@ -2871,6 +2931,7 @@ if (!window.customCards.some((c) => c.type === "plex-media-card")) {
                 duration_min: 52,
                 resolution: "4K HDR",
                 decision: "Direct Play (Plex App)",
+                poster_url: POSTERS[isEp ? data.show_title : data.title] || "",
               },
             ];
             if (data.enable_media_mode) {

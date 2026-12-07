@@ -16,6 +16,7 @@ import os
 import tempfile
 import unittest
 from pathlib import Path
+from unittest import mock
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
 HA_DIR = Path(os.environ.get("HA_TEST_DIR", str(REPO_ROOT / "HomeAssistant")))
@@ -209,12 +210,15 @@ class TestHaGitSafety(unittest.TestCase):
                 "console.log('plex');\n",
                 encoding="utf-8",
             )
-            # HACS frontend cards under www/community/ must NEVER be synced or deleted
+            # HACS frontend cards under www/community/ and cached Plex posters under
+            # www/plex_posters/ must NEVER be synced or deleted
             (base / "www" / "community" / "bubble-card").mkdir(parents=True)
             (base / "www" / "community" / "bubble-card" / "bubble-card.js").write_text(
                 "console.log('hacs');\n",
                 encoding="utf-8",
             )
+            (base / "www" / "plex_posters").mkdir(parents=True)
+            (base / "www" / "plex_posters" / "abc123.jpg").write_bytes(b"\xff\xd8\xff\xe0" + b"0" * 300)
             (base / "lovelace").mkdir()
             (base / "lovelace" / "plex_media.yaml").write_text(
                 "title: Media\nviews: []\n",
@@ -438,6 +442,61 @@ class TestPlexMediaUpNext(unittest.TestCase):
         self.assertEqual(items[2]["rating_key"], "421")
         self.assertEqual(items[2]["episode_code"], "S02E01")
         self.assertEqual(items[2]["episode_title"], "Season 2 Premiere")
+
+    def test_poster_thumb_selection_caching_and_pruning(self) -> None:
+        ep_row = {
+            "thumb": "/library/metadata/306/thumb/1",
+            "parent_thumb": "/library/metadata/300/thumb/1",
+            "grandparent_thumb": "/library/metadata/30/thumb/1",
+        }
+        self.assertEqual(
+            plex_media.select_thumb_path(ep_row, is_episode=True),
+            "/library/metadata/30/thumb/1",
+        )
+        movie_row = {"thumb": "/library/metadata/500/thumb/9"}
+        self.assertEqual(
+            plex_media.select_thumb_path(movie_row, is_episode=False),
+            "/library/metadata/500/thumb/9",
+        )
+
+        fake_jpeg = b"\xff\xd8\xff\xe0" + (b"\x00" * 400)
+        with tempfile.TemporaryDirectory() as tmp:
+            poster_dir = Path(tmp) / "plex_posters"
+            budget = {"remaining": 2}
+            with mock.patch.object(plex_media, "_download_image_bytes", return_value=fake_jpeg) as dl:
+                url1 = plex_media.cache_poster_image(
+                    thumb_path="/library/metadata/30/thumb/1",
+                    base_url="https://tautulli.example.invalid",
+                    tautulli_key="dummy",
+                    poster_dir=poster_dir,
+                    budget=budget,
+                )
+                self.assertTrue(url1.startswith("/local/plex_posters/"))
+                self.assertTrue(url1.endswith(".jpg"))
+                self.assertEqual(dl.call_count, 1)
+                self.assertEqual(budget["remaining"], 1)
+
+                # Cache hit must not re-download or decrement budget
+                url1_cached = plex_media.cache_poster_image(
+                    thumb_path="/library/metadata/30/thumb/1",
+                    base_url="https://tautulli.example.invalid",
+                    tautulli_key="dummy",
+                    poster_dir=poster_dir,
+                    budget=budget,
+                )
+                self.assertEqual(url1_cached, url1)
+                self.assertEqual(dl.call_count, 1)
+                self.assertEqual(budget["remaining"], 1)
+
+                # Create extra old files and verify pruning keeps referenced URL
+                old_file = poster_dir / "old_unused.jpg"
+                old_file.write_bytes(fake_jpeg)
+                os.utime(old_file, (1000, 1000))
+                other_file = poster_dir / "newer_unused.jpg"
+                other_file.write_bytes(fake_jpeg)
+                plex_media.prune_poster_cache(poster_dir, keep_urls={url1}, max_files=2)
+                self.assertFalse(old_file.exists())
+                self.assertTrue((poster_dir / url1.rsplit("/", 1)[-1]).exists())
 
 
 if __name__ == "__main__":
