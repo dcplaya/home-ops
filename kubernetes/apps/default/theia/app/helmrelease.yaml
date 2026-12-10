@@ -47,7 +47,9 @@ spec:
     controllers:
       theia:
         annotations:
-          reloader.stakater.com/auto: "true"
+          # Only reload on 1Password-backed secrets; ignore the short-lived `talos`
+          # ServiceAccount secret which rotates every 5h (kubelet updates it in-place).
+          secret.reloader.stakater.com/reload: "theia-secret,theia-secret-env"
 
         serviceAccount:
           identifier: theia
@@ -126,6 +128,7 @@ spec:
                 eza aqua:eza-community/eza
                 bat aqua:sharkdp/bat
                 fd aqua:sharkdp/fd
+                tmux aqua:tmux/tmux-builds
                 EOF
                 if [ -n "$missing" ]; then
                   echo "Installing tools via mise:$missing"
@@ -135,6 +138,7 @@ spec:
                 fi
                 ln -sf "$(/home/coder/.local/bin/mise which rg)" /home/coder/.local/bin/rg
                 ln -sf "$(/home/coder/.local/bin/mise which krew)" /home/coder/.local/bin/kubectl-krew
+                ln -sf "$(/home/coder/.local/bin/mise which tmux)" /home/coder/.local/bin/tmux
                 eval "$(/home/coder/.local/bin/mise activate bash)"
 
                 # 5. Standalone Zsh, Oh My Zsh, common plugins, and CLI completions (persisted on no-backup misc PVC)
@@ -299,6 +303,107 @@ spec:
                 # Prompt (Starship)
                 if command -v starship >/dev/null 2>&1; then
                   eval "$(starship init zsh)"
+                fi
+                EOF
+                fi
+
+                # 5b. Configure tmux and auto-attach helper for persistent terminal sessions
+                if [ ! -f "/home/coder/.tmux.conf" ]; then
+                  cat <<'EOF' > /home/coder/.tmux.conf
+                # Terminal & color support (works cleanly with Theia xterm.js)
+                set -g default-terminal "tmux-256color"
+                set -ga terminal-overrides ",xterm-256color:Tc"
+                set -g default-shell "/home/coder/.local/bin/zsh"
+
+                # Usability & scrollback
+                set -g mouse on
+                set -g history-limit 50000
+                set -g base-index 1
+                setw -g pane-base-index 1
+                set -g renumber-windows on
+                set -g focus-events on
+                set -sg escape-time 10
+
+                # Clipboard integration via OSC 52 (browser / xterm.js)
+                set -g set-clipboard on
+                set -g allow-passthrough on
+                EOF
+                fi
+
+                mkdir -p /home/coder/.local/share/theia
+                cat <<'EOF' > /home/coder/.local/share/theia/tmux-autoattach.zsh
+                # Auto-attach each interactive terminal tab to a persistent tmux session.
+                # - Reattaches to the first unattached `theia-*` session after browser reloads/disconnects.
+                # - Creates a new `theia-N` session if all existing ones are already attached so multiple
+                #   Theia terminal tabs stay independent instead of mirroring each other.
+                # - Uses flock + a short claim timestamp so simultaneous tab restores do not collide.
+                # - Set NO_TMUX=1 to bypass auto-attach.
+                _theia_tmux_autoattach() {
+                  emulate -L zsh
+
+                  [[ -o interactive ]] || return 0
+                  [[ -t 0 && -t 1 ]] || return 0
+                  [[ -z "${TMUX:-}" && -z "${NO_TMUX:-}" ]] || return 0
+                  [[ "${TERM:-}" != "dumb" ]] || return 0
+                  command -v tmux >/dev/null 2>&1 || return 0
+
+                  local lockfile="/tmp/theia-tmux-attach.lock"
+                  local target=""
+                  local now
+                  now=$(date +%s)
+
+                  target=$({
+                    if command -v flock >/dev/null 2>&1; then
+                      flock -w 5 9 || exit 1
+                    fi
+
+                    local s_name s_attached s_claim found=""
+                    while IFS='|' read -r s_name s_attached s_claim; do
+                      [[ "$s_name" == theia-* ]] || continue
+                      if [[ "$s_attached" == "0" ]]; then
+                        if [[ -z "$s_claim" ]] || (( now - s_claim > 5 )); then
+                          found="$s_name"
+                          break
+                        fi
+                      fi
+                    done < <(tmux list-sessions -F '#{session_name}|#{session_attached}|#{@theia_claiming}' 2>/dev/null | sort -V)
+
+                    if [[ -z "$found" ]]; then
+                      local n=1
+                      while tmux has-session -t "theia-${n}" 2>/dev/null; do
+                        (( n++ ))
+                      done
+                      found="theia-${n}"
+                      tmux new-session -d -s "$found" -c "$PWD" >/dev/null 2>&1 || exit 1
+                    fi
+
+                    tmux set-option -t "$found" @theia_claiming "$now" >/dev/null 2>&1 || true
+                    printf '%s\n' "$found"
+                  } 9>"$lockfile")
+
+                  [[ -n "$target" ]] || return 0
+
+                  tmux attach-session -t "$target"
+                  local rc=$?
+
+                  tmux set-option -qu -t "$target" @theia_claiming 2>/dev/null || true
+
+                  if [[ "$rc" -eq 0 ]] && ! tmux has-session -t "$target" 2>/dev/null; then
+                    exit 0
+                  fi
+                }
+                if [[ -o interactive ]]; then
+                  _theia_tmux_autoattach
+                fi
+                unset -f _theia_tmux_autoattach
+                EOF
+
+                if ! grep -qF 'tmux-autoattach.zsh' "$ZSHRC"; then
+                  cat <<'EOF' >> "$ZSHRC"
+
+                # Persistent tmux auto-attach (set NO_TMUX=1 to bypass)
+                if [ -f "/home/coder/.local/share/theia/tmux-autoattach.zsh" ]; then
+                  source "/home/coder/.local/share/theia/tmux-autoattach.zsh"
                 fi
                 EOF
                 fi
