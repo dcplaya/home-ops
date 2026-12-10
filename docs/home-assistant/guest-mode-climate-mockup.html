@@ -3,12 +3,11 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Guest Mode &amp; Nest Climate Presence — Interactive Home Assistant Preview</title>
+  <title>Guest Mode &amp; Vacation Mode — Interactive Home Assistant Preview</title>
   <style>
     * { box-sizing: border-box; }
     :root {
       --bg: #070a0f;
-      --surface: rgba(255, 255, 255, 0.05);
       --border: rgba(255, 255, 255, 0.1);
       --text: #e2e8f0;
       --muted: #94a3b8;
@@ -16,7 +15,6 @@
       --amber-bright: #fbbf24;
       --blue: #38bdf8;
       --green: #34d399;
-      --red: #f87171;
     }
     body {
       margin: 0;
@@ -151,7 +149,7 @@
       gap: 12px;
       transition: all 0.2s ease;
     }
-    .bubble-left { display: flex; align-items: center; gap: 12px; }
+    .bubble-left { display: flex; align-items: center; gap: 12px; min-width: 0; }
     .bubble-icon-circle {
       width: 38px; height: 38px; border-radius: 50%;
       background: rgba(255, 255, 255, 0.08);
@@ -170,6 +168,7 @@
       display: inline-flex;
       align-items: center;
       gap: 6px;
+      flex-shrink: 0;
     }
     .bubble-pill.eco {
       background: rgba(52, 211, 153, 0.2);
@@ -177,37 +176,65 @@
       color: #6ee7b7;
     }
 
-    /* Guest Mode / Vacation Card (matches dashboard_home.json styles) */
-    .mode-card { cursor: pointer; user-select: none; }
-    .mode-card.guest-on {
-      background: rgba(245, 158, 11, 0.16);
-      box-shadow: inset 0 0 0 1.5px rgba(251, 191, 36, 0.85);
+    /* Side-by-side 50/50 House Mode Switches (matches dashboard_home.json horizontal-stack) */
+    .mode-row {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 10px;
     }
-    .mode-card.guest-on .bubble-icon-circle {
-      background: rgba(251, 191, 36, 0.28);
-      color: var(--amber-bright);
-    }
-    .mode-card.vacation-on {
-      box-shadow: inset 0 0 0 1.5px rgba(56, 189, 248, 0.85);
-    }
-    .vacation-sub {
-      cursor: pointer;
-      border: 1px solid rgba(255, 255, 255, 0.12);
-      background: rgba(255, 255, 255, 0.07);
-      color: var(--text);
-      padding: 7px 13px;
-      border-radius: 999px;
-      font-size: 12px;
-      font-weight: 700;
-      display: inline-flex;
+    .mode-switch {
+      background: rgba(30, 41, 59, 0.78);
+      border: 1px solid rgba(255, 255, 255, 0.08);
+      border-radius: 26px;
+      padding: 10px 14px;
+      display: flex;
       align-items: center;
-      gap: 6px;
+      gap: 10px;
+      cursor: pointer;
+      user-select: none;
       transition: all 0.2s ease;
     }
-    .vacation-sub.on {
-      background: rgba(56, 189, 248, 0.35);
-      border-color: rgba(56, 189, 248, 0.85);
-      color: #e0f2fe;
+    .mode-switch:hover { background: rgba(40, 53, 76, 0.9); }
+    .mode-switch .bubble-icon-circle { width: 36px; height: 36px; font-size: 17px; }
+    .mode-switch.guest-on {
+      background: rgba(245, 158, 11, 0.22);
+      box-shadow: inset 0 0 0 1.5px rgba(251, 191, 36, 0.9);
+    }
+    .mode-switch.guest-on .bubble-icon-circle {
+      background: rgba(251, 191, 36, 0.25);
+      color: var(--amber-bright);
+    }
+    .mode-switch.vacation-on {
+      background: rgba(56, 189, 248, 0.22);
+      box-shadow: inset 0 0 0 1.5px rgba(56, 189, 248, 0.9);
+    }
+    .mode-switch.vacation-on .bubble-icon-circle {
+      background: rgba(56, 189, 248, 0.25);
+      color: var(--blue);
+    }
+
+    /* Conditional 1-line status banner (hidden when both OFF) */
+    .mode-banner {
+      display: none;
+      align-items: center;
+      gap: 10px;
+      border-radius: 20px;
+      padding: 9px 14px;
+      font-size: 12px;
+      font-weight: 600;
+      line-height: 1.35;
+    }
+    .mode-banner.guest {
+      display: flex;
+      background: rgba(245, 158, 11, 0.14);
+      box-shadow: inset 0 0 0 1px rgba(251, 191, 36, 0.55);
+      color: #fde68a;
+    }
+    .mode-banner.vacation {
+      display: flex;
+      background: rgba(56, 189, 248, 0.14);
+      box-shadow: inset 0 0 0 1px rgba(56, 189, 248, 0.55);
+      color: #bae6fd;
     }
 
     /* Status panel */
@@ -330,21 +357,27 @@
               <div class="bubble-sub" id="climateSub">68°F · Heat · Idle</div>
             </div>
           </div>
-          <span class="bubble-pill" id="climatePreset">Heat</span>
+          <span class="bubble-pill" id="climatePreset">🔥 Heat</span>
         </div>
 
-        <div class="bubble-card mode-card" id="modeCard" onclick="toggleGuest()">
-          <div class="bubble-left">
+        <div class="mode-row">
+          <div class="mode-switch" id="guestBtn" onclick="toggleGuest()">
             <div class="bubble-icon-circle">👥</div>
             <div>
               <div class="bubble-title">Guest Mode</div>
               <div class="bubble-sub" id="guestSub">Off</div>
             </div>
           </div>
-          <button class="vacation-sub" id="vacationBtn" onclick="event.stopPropagation(); toggleVacation()">
-            ✈️ <span>Vacation</span>
-          </button>
+          <div class="mode-switch" id="vacationBtn" onclick="toggleVacation()">
+            <div class="bubble-icon-circle">✈️</div>
+            <div>
+              <div class="bubble-title">Vacation</div>
+              <div class="bubble-sub" id="vacationSub">Off</div>
+            </div>
+          </div>
         </div>
+
+        <div class="mode-banner" id="modeBanner"></div>
       </div>
 
       <div class="room-bar">
@@ -423,12 +456,22 @@
         climateSub.textContent = '68°F · Heat · Idle';
       }
 
-      const modeCard = document.getElementById('modeCard');
-      const vacBtn = document.getElementById('vacationBtn');
-      modeCard.className = 'bubble-card mode-card' +
-        (state.guestMode ? ' guest-on' : (state.vacationMode ? ' vacation-on' : ''));
+      document.getElementById('guestBtn').className = 'mode-switch' + (state.guestMode ? ' guest-on' : '');
       document.getElementById('guestSub').textContent = state.guestMode ? 'On' : 'Off';
-      vacBtn.className = 'vacation-sub' + (state.vacationMode ? ' on' : '');
+      document.getElementById('vacationBtn').className = 'mode-switch' + (state.vacationMode ? ' vacation-on' : '');
+      document.getElementById('vacationSub').textContent = state.vacationMode ? 'On' : 'Off';
+
+      const banner = document.getElementById('modeBanner');
+      if (state.guestMode) {
+        banner.className = 'mode-banner guest';
+        banner.textContent = '🛡️ Guest Mode active — away lights, garage close, vacuum & Eco paused';
+      } else if (state.vacationMode) {
+        banner.className = 'mode-banner vacation';
+        banner.textContent = '🌿 Vacation Mode active — Nest Thermostat locked in Eco';
+      } else {
+        banner.className = 'mode-banner';
+        banner.textContent = '';
+      }
 
       document.getElementById('chipLiving').className = 'room-chip' + (state.lightsOn ? ' lit' : '');
       document.getElementById('chipKitchen').className = 'room-chip' + (state.lightsOn ? ' lit' : '');
@@ -455,7 +498,7 @@
       if (state.guestMode) {
         if (state.vacationMode) {
           state.vacationMode = false;
-          log('home_modes_mutual_exclusion → Vacation Mode turned OFF');
+          log('home_modes_mutual_exclusion → Vacation turned OFF');
         }
         log('Guest Mode ON → Departure lights/garage/vacuum & Away Eco paused');
         if (state.nestEco) {
@@ -480,9 +523,9 @@
           log('home_modes_mutual_exclusion → Guest Mode turned OFF');
         }
         state.nestEco = true;
-        log('Vacation Mode ON → climate_away_eco_mode locked Nest to preset_mode: eco');
+        log('Vacation ON → climate_away_eco_mode locked Nest to preset_mode: eco');
       } else {
-        log('Vacation Mode OFF');
+        log('Vacation OFF');
         if (state.nestEco) {
           state.nestEco = false;
           log('climate_home_resume → Nest preset_mode: none (pre-conditioning)');
@@ -502,7 +545,7 @@
           state.nestEco = false;
           log('climate_home_resume → Nest preset_mode: none (Comfort)');
         } else if (state.vacationMode) {
-          log('Vacation Mode ON → Nest stays locked in Eco');
+          log('Vacation ON → Nest stays locked in Eco');
         }
       } else {
         log(`${name} left home`);
@@ -544,7 +587,7 @@
         state.nestEco = false;
         log('climate_home_resume → Nest preset_mode: none (Comfort)');
       } else if (state.vacationMode) {
-        log('Vacation Mode ON → Nest remains locked in Eco');
+        log('Vacation ON → Nest remains locked in Eco');
       }
       render();
     }
