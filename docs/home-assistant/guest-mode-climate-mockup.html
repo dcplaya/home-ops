@@ -1,0 +1,578 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Guest Mode &amp; Nest Climate Presence — Interactive Home Assistant Preview</title>
+  <style>
+    * { box-sizing: border-box; }
+    :root {
+      --bg: #070a0f;
+      --surface: rgba(255, 255, 255, 0.05);
+      --border: rgba(255, 255, 255, 0.1);
+      --text: #e2e8f0;
+      --muted: #94a3b8;
+      --amber: #f59e0b;
+      --amber-bright: #fbbf24;
+      --blue: #38bdf8;
+      --green: #34d399;
+      --red: #f87171;
+    }
+    body {
+      margin: 0;
+      min-height: 100vh;
+      background: radial-gradient(circle at 20% 0%, #131c2e 0%, #070a0f 55%);
+      color: var(--text);
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Inter, sans-serif;
+      padding: 20px;
+    }
+
+    .demo-bar {
+      max-width: 1120px;
+      margin: 0 auto 18px auto;
+      background: rgba(15, 23, 42, 0.85);
+      border: 1px solid rgba(251, 191, 36, 0.35);
+      border-radius: 16px;
+      padding: 12px 16px;
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      font-size: 13px;
+      backdrop-filter: blur(12px);
+    }
+    .demo-title strong { color: var(--amber-bright); }
+    .demo-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+    .view-switch {
+      display: inline-flex;
+      background: rgba(255, 255, 255, 0.06);
+      border: 1px solid rgba(251, 191, 36, 0.4);
+      border-radius: 10px;
+      padding: 2px;
+      gap: 2px;
+    }
+    .view-btn {
+      border: none;
+      background: transparent;
+      color: #cbd5e1;
+      padding: 5px 11px;
+      border-radius: 8px;
+      cursor: pointer;
+      font-size: 12px;
+      font-weight: 700;
+    }
+    .view-btn.active { background: linear-gradient(135deg, #f59e0b, #d97706); color: #0f172a; }
+    .demo-btn {
+      border: 1px solid rgba(255, 255, 255, 0.14);
+      background: rgba(255, 255, 255, 0.06);
+      color: #f1f5f9;
+      padding: 6px 10px;
+      border-radius: 9px;
+      cursor: pointer;
+      font-size: 12px;
+      font-weight: 600;
+      transition: all 0.15s ease;
+    }
+    .demo-btn:hover { background: rgba(245, 158, 11, 0.22); border-color: var(--amber); }
+
+    .stage {
+      max-width: 1120px;
+      margin: 0 auto;
+      display: grid;
+      grid-template-columns: 1.05fr 0.95fr;
+      gap: 20px;
+      align-items: start;
+    }
+    body.mobile-mode .stage { max-width: 414px; grid-template-columns: 1fr; }
+
+    .ha-frame {
+      background: linear-gradient(160deg, rgba(22, 31, 48, 0.92), rgba(11, 16, 28, 0.96));
+      border: 1px solid var(--border);
+      border-radius: 24px;
+      padding: 20px;
+      box-shadow: 0 24px 60px rgba(0, 0, 0, 0.45);
+    }
+    body.mobile-mode .ha-frame {
+      border: 4px solid #1e293b;
+      border-radius: 38px;
+      padding: 16px;
+    }
+    .phone-notch {
+      display: none;
+      width: 120px;
+      height: 22px;
+      background: #020617;
+      border-radius: 999px;
+      margin: 0 auto 14px auto;
+    }
+    body.mobile-mode .phone-notch { display: block; }
+
+    .ha-header {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      margin-bottom: 16px;
+      gap: 10px;
+      flex-wrap: wrap;
+    }
+    .ha-header h1 { margin: 0; font-size: 18px; font-weight: 700; }
+    .badges { display: flex; gap: 8px; flex-wrap: wrap; }
+    .person-badge {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      background: rgba(255, 255, 255, 0.08);
+      border: 1px solid rgba(255, 255, 255, 0.12);
+      border-radius: 999px;
+      padding: 4px 10px 4px 6px;
+      font-size: 12px;
+      font-weight: 600;
+      cursor: pointer;
+    }
+    .person-badge.home { border-color: rgba(52, 211, 153, 0.45); }
+    .person-badge.away { border-color: rgba(148, 163, 184, 0.25); opacity: 0.85; }
+    .avatar {
+      width: 20px; height: 20px; border-radius: 50%;
+      background: linear-gradient(135deg, #38bdf8, #6366f1);
+      display: grid; place-items: center; font-size: 11px; font-weight: 800; color: #fff;
+    }
+    .avatar.cara { background: linear-gradient(135deg, #f472b6, #a855f7); }
+
+    .cards-stack { display: flex; flex-direction: column; gap: 12px; }
+    .bubble-card {
+      background: rgba(30, 41, 59, 0.78);
+      border: 1px solid rgba(255, 255, 255, 0.08);
+      border-radius: 26px;
+      padding: 12px 16px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      transition: all 0.2s ease;
+    }
+    .bubble-left { display: flex; align-items: center; gap: 12px; }
+    .bubble-icon-circle {
+      width: 38px; height: 38px; border-radius: 50%;
+      background: rgba(255, 255, 255, 0.08);
+      display: grid; place-items: center; font-size: 18px; flex-shrink: 0;
+    }
+    .bubble-title { font-size: 14px; font-weight: 700; }
+    .bubble-sub { font-size: 12px; color: var(--muted); }
+    .bubble-pill {
+      font-size: 12px;
+      color: var(--text);
+      background: rgba(255, 255, 255, 0.08);
+      border: 1px solid rgba(255, 255, 255, 0.1);
+      padding: 6px 12px;
+      border-radius: 999px;
+      font-weight: 600;
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+    }
+    .bubble-pill.eco {
+      background: rgba(52, 211, 153, 0.2);
+      border-color: rgba(52, 211, 153, 0.55);
+      color: #6ee7b7;
+    }
+
+    /* Guest Mode / Vacation Card (matches dashboard_home.json styles) */
+    .mode-card { cursor: pointer; user-select: none; }
+    .mode-card.guest-on {
+      background: rgba(245, 158, 11, 0.16);
+      box-shadow: inset 0 0 0 1.5px rgba(251, 191, 36, 0.85);
+    }
+    .mode-card.guest-on .bubble-icon-circle {
+      background: rgba(251, 191, 36, 0.28);
+      color: var(--amber-bright);
+    }
+    .mode-card.vacation-on {
+      box-shadow: inset 0 0 0 1.5px rgba(56, 189, 248, 0.85);
+    }
+    .vacation-sub {
+      cursor: pointer;
+      border: 1px solid rgba(255, 255, 255, 0.12);
+      background: rgba(255, 255, 255, 0.07);
+      color: var(--text);
+      padding: 7px 13px;
+      border-radius: 999px;
+      font-size: 12px;
+      font-weight: 700;
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      transition: all 0.2s ease;
+    }
+    .vacation-sub.on {
+      background: rgba(56, 189, 248, 0.35);
+      border-color: rgba(56, 189, 248, 0.85);
+      color: #e0f2fe;
+    }
+
+    /* Status panel */
+    .status-panel {
+      background: rgba(15, 23, 42, 0.82);
+      border: 1px solid var(--border);
+      border-radius: 24px;
+      padding: 18px;
+      display: flex;
+      flex-direction: column;
+      gap: 14px;
+    }
+    .panel-title { font-size: 15px; font-weight: 700; margin: 0; }
+    .status-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+    .stat-box {
+      background: rgba(255, 255, 255, 0.04);
+      border: 1px solid rgba(255, 255, 255, 0.08);
+      border-radius: 14px;
+      padding: 10px 12px;
+    }
+    .stat-label { font-size: 11px; color: var(--muted); text-transform: uppercase; letter-spacing: 0.04em; }
+    .stat-value { font-size: 14px; font-weight: 700; margin-top: 4px; }
+    .stat-value.ok { color: var(--green); }
+    .stat-value.warn { color: var(--amber-bright); }
+    .stat-value.info { color: var(--blue); }
+
+    .log-box {
+      background: rgba(2, 6, 23, 0.65);
+      border: 1px solid rgba(255, 255, 255, 0.08);
+      border-radius: 14px;
+      padding: 10px 12px;
+      font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+      font-size: 11.5px;
+      color: #cbd5e1;
+      max-height: 180px;
+      overflow-y: auto;
+      display: flex;
+      flex-direction: column;
+      gap: 5px;
+    }
+    .room-bar {
+      margin-top: 16px;
+      display: flex;
+      gap: 8px;
+      overflow-x: auto;
+      padding-top: 6px;
+    }
+    .room-chip {
+      font-size: 12px;
+      font-weight: 600;
+      padding: 7px 12px;
+      border-radius: 999px;
+      background: rgba(30, 41, 59, 0.72);
+      border: 1px solid rgba(255, 255, 255, 0.1);
+      white-space: nowrap;
+    }
+    .room-chip.lit { background: rgba(34, 197, 94, 0.35); border-color: rgba(74, 222, 128, 0.55); }
+  </style>
+</head>
+<body>
+  <div class="demo-bar">
+    <div class="demo-title">
+      <strong>Interactive HA Preview</strong> — Tap <em>Guest Mode</em>, <em>Vacation</em>, or person badges to test automations
+    </div>
+    <div class="demo-actions">
+      <div class="view-switch">
+        <button class="view-btn active" id="btnDesktop" onclick="setView('desktop')">Desktop</button>
+        <button class="view-btn" id="btnMobile" onclick="setView('mobile')">Mobile</button>
+      </div>
+      <button class="demo-btn" onclick="bothLeave()">Simulate Both Leave (+10m)</button>
+      <button class="demo-btn" onclick="drewArrives()">Drew Arrives Home</button>
+      <button class="demo-btn" onclick="resetAll()">Reset</button>
+    </div>
+  </div>
+
+  <div class="stage">
+    <div class="ha-frame">
+      <div class="phone-notch"></div>
+      <div class="ha-header">
+        <h1>Home</h1>
+        <div class="badges">
+          <div class="person-badge home" id="badgeDrew" onclick="togglePerson('drew')">
+            <span class="avatar">D</span>
+            <span id="drewLabel">Drew · Home</span>
+          </div>
+          <div class="person-badge home" id="badgeCara" onclick="togglePerson('cara')">
+            <span class="avatar cara">C</span>
+            <span id="caraLabel">Cara · Home</span>
+          </div>
+        </div>
+      </div>
+
+      <div class="cards-stack">
+        <div class="bubble-card">
+          <div class="bubble-left">
+            <div class="bubble-icon-circle">🤖</div>
+            <div>
+              <div class="bubble-title">Arnold</div>
+              <div class="bubble-sub" id="vacuumState">Docked · 100%</div>
+            </div>
+          </div>
+          <span class="bubble-pill">🔋 100%</span>
+        </div>
+
+        <div class="bubble-card">
+          <div class="bubble-left">
+            <div class="bubble-icon-circle">🧺</div>
+            <div>
+              <div class="bubble-title">Washer / Dryer</div>
+              <div class="bubble-sub">Washer · Stopped &nbsp;|&nbsp; Dryer · Stopped</div>
+            </div>
+          </div>
+        </div>
+
+        <div class="bubble-card" id="climateCard">
+          <div class="bubble-left">
+            <div class="bubble-icon-circle">🌡️</div>
+            <div>
+              <div class="bubble-title">Hayward House</div>
+              <div class="bubble-sub" id="climateSub">68°F · Heat · Idle</div>
+            </div>
+          </div>
+          <span class="bubble-pill" id="climatePreset">Heat</span>
+        </div>
+
+        <div class="bubble-card mode-card" id="modeCard" onclick="toggleGuest()">
+          <div class="bubble-left">
+            <div class="bubble-icon-circle">👥</div>
+            <div>
+              <div class="bubble-title">Guest Mode</div>
+              <div class="bubble-sub" id="guestSub">Off</div>
+            </div>
+          </div>
+          <button class="vacation-sub" id="vacationBtn" onclick="event.stopPropagation(); toggleVacation()">
+            ✈️ <span>Vacation</span>
+          </button>
+        </div>
+      </div>
+
+      <div class="room-bar">
+        <span class="room-chip lit" id="chipLiving">🛋️ Living Room</span>
+        <span class="room-chip lit" id="chipKitchen">🍳 Kitchen</span>
+        <span class="room-chip" id="chipGarage">🚗 Garage</span>
+      </div>
+    </div>
+
+    <div class="status-panel">
+      <h2 class="panel-title">Live Automation State</h2>
+      <div class="status-grid">
+        <div class="stat-box">
+          <div class="stat-label">Nest Preset</div>
+          <div class="stat-value ok" id="statNest">Comfort (none)</div>
+        </div>
+        <div class="stat-box">
+          <div class="stat-label">Indoor Lights</div>
+          <div class="stat-value ok" id="statLights">On (Living, Kitchen)</div>
+        </div>
+        <div class="stat-box">
+          <div class="stat-label">Departure Auto-Off</div>
+          <div class="stat-value ok" id="statDeparture">Active</div>
+        </div>
+        <div class="stat-box">
+          <div class="stat-label">Garage Auto-Close</div>
+          <div class="stat-value ok" id="statGarage">Active</div>
+        </div>
+      </div>
+
+      <div>
+        <div class="stat-label" style="margin-bottom: 6px;">Event Log</div>
+        <div class="log-box" id="logBox"></div>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    const state = {
+      drewHome: true,
+      caraHome: true,
+      guestMode: false,
+      vacationMode: false,
+      nestEco: false,
+      lightsOn: true,
+      vacuumCleaning: false,
+    };
+
+    function log(msg) {
+      const box = document.getElementById('logBox');
+      const line = document.createElement('div');
+      const now = new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' });
+      line.textContent = `[${now}] ${msg}`;
+      box.prepend(line);
+    }
+
+    function render() {
+      const bDrew = document.getElementById('badgeDrew');
+      const bCara = document.getElementById('badgeCara');
+      bDrew.className = 'person-badge ' + (state.drewHome ? 'home' : 'away');
+      bCara.className = 'person-badge ' + (state.caraHome ? 'home' : 'away');
+      document.getElementById('drewLabel').textContent = 'Drew · ' + (state.drewHome ? 'Home' : 'Away');
+      document.getElementById('caraLabel').textContent = 'Cara · ' + (state.caraHome ? 'Home' : 'Away');
+
+      document.getElementById('vacuumState').textContent = state.vacuumCleaning ? 'Cleaning · 94%' : 'Docked · 100%';
+
+      const presetEl = document.getElementById('climatePreset');
+      const climateSub = document.getElementById('climateSub');
+      if (state.nestEco) {
+        presetEl.textContent = '🌿 Eco';
+        presetEl.className = 'bubble-pill eco';
+        climateSub.textContent = '62°F · Heat (Eco)';
+      } else {
+        presetEl.textContent = '🔥 Heat';
+        presetEl.className = 'bubble-pill';
+        climateSub.textContent = '68°F · Heat · Idle';
+      }
+
+      const modeCard = document.getElementById('modeCard');
+      const vacBtn = document.getElementById('vacationBtn');
+      modeCard.className = 'bubble-card mode-card' +
+        (state.guestMode ? ' guest-on' : (state.vacationMode ? ' vacation-on' : ''));
+      document.getElementById('guestSub').textContent = state.guestMode ? 'On' : 'Off';
+      vacBtn.className = 'vacation-sub' + (state.vacationMode ? ' on' : '');
+
+      document.getElementById('chipLiving').className = 'room-chip' + (state.lightsOn ? ' lit' : '');
+      document.getElementById('chipKitchen').className = 'room-chip' + (state.lightsOn ? ' lit' : '');
+
+      const statNest = document.getElementById('statNest');
+      statNest.textContent = state.nestEco ? (state.vacationMode ? 'Eco (Locked)' : 'Eco') : 'Comfort (none)';
+      statNest.className = 'stat-value ' + (state.nestEco ? 'info' : 'ok');
+
+      const statLights = document.getElementById('statLights');
+      statLights.textContent = state.lightsOn ? 'On (Living, Kitchen)' : 'Off (Departure)';
+      statLights.className = 'stat-value ' + (state.lightsOn ? 'ok' : 'warn');
+
+      const statDep = document.getElementById('statDeparture');
+      statDep.textContent = state.guestMode ? 'Paused (Guest Mode)' : 'Active';
+      statDep.className = 'stat-value ' + (state.guestMode ? 'warn' : 'ok');
+
+      const statGarage = document.getElementById('statGarage');
+      statGarage.textContent = state.guestMode ? 'Paused (Guest Mode)' : 'Active';
+      statGarage.className = 'stat-value ' + (state.guestMode ? 'warn' : 'ok');
+    }
+
+    function toggleGuest() {
+      state.guestMode = !state.guestMode;
+      if (state.guestMode) {
+        if (state.vacationMode) {
+          state.vacationMode = false;
+          log('home_modes_mutual_exclusion → Vacation Mode turned OFF');
+        }
+        log('Guest Mode ON → Departure lights/garage/vacuum & Away Eco paused');
+        if (state.nestEco) {
+          state.nestEco = false;
+          log('climate_home_resume → Nest preset_mode: none (Comfort)');
+        }
+      } else {
+        log('Guest Mode OFF');
+        if (!state.drewHome && !state.caraHome && !state.nestEco) {
+          state.nestEco = true;
+          log('climate_away_eco_mode (+1m) → Nobody home, Nest preset_mode: eco');
+        }
+      }
+      render();
+    }
+
+    function toggleVacation() {
+      state.vacationMode = !state.vacationMode;
+      if (state.vacationMode) {
+        if (state.guestMode) {
+          state.guestMode = false;
+          log('home_modes_mutual_exclusion → Guest Mode turned OFF');
+        }
+        state.nestEco = true;
+        log('Vacation Mode ON → climate_away_eco_mode locked Nest to preset_mode: eco');
+      } else {
+        log('Vacation Mode OFF');
+        if (state.nestEco) {
+          state.nestEco = false;
+          log('climate_home_resume → Nest preset_mode: none (pre-conditioning)');
+        }
+      }
+      render();
+    }
+
+    function togglePerson(who) {
+      if (who === 'drew') state.drewHome = !state.drewHome;
+      else state.caraHome = !state.caraHome;
+      const isHome = who === 'drew' ? state.drewHome : state.caraHome;
+      const name = who === 'drew' ? 'Drew' : 'Cara';
+      if (isHome) {
+        log(`${name} arrived home`);
+        if (state.nestEco && !state.vacationMode) {
+          state.nestEco = false;
+          log('climate_home_resume → Nest preset_mode: none (Comfort)');
+        } else if (state.vacationMode) {
+          log('Vacation Mode ON → Nest stays locked in Eco');
+        }
+      } else {
+        log(`${name} left home`);
+        if (!state.drewHome && !state.caraHome) {
+          handleBothAway();
+        }
+      }
+      render();
+    }
+
+    function handleBothAway() {
+      if (state.guestMode) {
+        log('Departure skipped — Guest Mode is ON (lights, garage, vacuum & Nest untouched)');
+      } else {
+        state.lightsOn = false;
+        state.vacuumCleaning = true;
+        log('Departure: Cara & Drew (+2m) → indoor lights OFF, garage closed, Arnold started');
+        if (!state.nestEco) {
+          state.nestEco = true;
+          log('climate_away_eco_mode (+10m) → Nest preset_mode: eco');
+        }
+      }
+    }
+
+    function bothLeave() {
+      state.drewHome = false;
+      state.caraHome = false;
+      log('Drew & Cara both left zone.home');
+      handleBothAway();
+      render();
+    }
+
+    function drewArrives() {
+      state.drewHome = true;
+      state.lightsOn = true;
+      state.vacuumCleaning = false;
+      log('Drew arrived home');
+      if (state.nestEco && !state.vacationMode) {
+        state.nestEco = false;
+        log('climate_home_resume → Nest preset_mode: none (Comfort)');
+      } else if (state.vacationMode) {
+        log('Vacation Mode ON → Nest remains locked in Eco');
+      }
+      render();
+    }
+
+    function resetAll() {
+      state.drewHome = true;
+      state.caraHome = true;
+      state.guestMode = false;
+      state.vacationMode = false;
+      state.nestEco = false;
+      state.lightsOn = true;
+      state.vacuumCleaning = false;
+      document.getElementById('logBox').innerHTML = '';
+      log('Reset to Home / Normal state');
+      render();
+    }
+
+    function setView(mode) {
+      document.body.classList.toggle('mobile-mode', mode === 'mobile');
+      document.getElementById('btnDesktop').classList.toggle('active', mode === 'desktop');
+      document.getElementById('btnMobile').classList.toggle('active', mode === 'mobile');
+    }
+
+    if (new URLSearchParams(location.search).get('view') === 'mobile' || location.hash === '#mobile') {
+      setView('mobile');
+    }
+    log('Ready — tap Guest Mode, Vacation, or Simulate Both Leave');
+    render();
+  </script>
+</body>
+</html>

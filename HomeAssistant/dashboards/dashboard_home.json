@@ -336,6 +336,35 @@
                 }
               ],
               "type": "custom:bubble-card"
+            },
+            {
+              "button_type": "switch",
+              "card_layout": "large",
+              "card_type": "button",
+              "entity": "input_boolean.guest_mode",
+              "icon": "mdi:account-group",
+              "name": "Guest Mode",
+              "show_state": true,
+              "styles": ".bubble-button-card-container {\n  box-shadow: ${hass.states['input_boolean.guest_mode']?.state === 'on' ? 'inset 0 0 0 1.5px rgba(251, 191, 36, 0.85)' : (hass.states['input_boolean.vacation_mode']?.state === 'on' ? 'inset 0 0 0 1.5px rgba(56, 189, 248, 0.85)' : 'none')} !important;\n}\n.bubble-sub-button-1 {\n  background: ${hass.states['input_boolean.vacation_mode']?.state === 'on' ? 'rgba(56, 189, 248, 0.35)' : ''} !important;\n}\n",
+              "sub_button": [
+                {
+                  "entity": "input_boolean.vacation_mode",
+                  "icon": "mdi:airplane",
+                  "name": "Vacation",
+                  "show_background": true,
+                  "show_icon": true,
+                  "show_name": true,
+                  "show_state": false,
+                  "state_background": true,
+                  "tap_action": {
+                    "action": "toggle"
+                  }
+                }
+              ],
+              "tap_action": {
+                "action": "toggle"
+              },
+              "type": "custom:bubble-card"
             }
           ],
           "type": "grid"
@@ -1469,6 +1498,35 @@
                   "state_background": false
                 }
               ],
+              "type": "custom:bubble-card"
+            },
+            {
+              "button_type": "switch",
+              "card_layout": "large",
+              "card_type": "button",
+              "entity": "input_boolean.guest_mode",
+              "icon": "mdi:account-group",
+              "name": "Guest Mode",
+              "show_state": true,
+              "styles": ".bubble-button-card-container {\n  box-shadow: ${hass.states['input_boolean.guest_mode']?.state === 'on' ? 'inset 0 0 0 1.5px rgba(251, 191, 36, 0.85)' : (hass.states['input_boolean.vacation_mode']?.state === 'on' ? 'inset 0 0 0 1.5px rgba(56, 189, 248, 0.85)' : 'none')} !important;\n}\n.bubble-sub-button-1 {\n  background: ${hass.states['input_boolean.vacation_mode']?.state === 'on' ? 'rgba(56, 189, 248, 0.35)' : ''} !important;\n}\n",
+              "sub_button": [
+                {
+                  "entity": "input_boolean.vacation_mode",
+                  "icon": "mdi:airplane",
+                  "name": "Vacation",
+                  "show_background": true,
+                  "show_icon": true,
+                  "show_name": true,
+                  "show_state": false,
+                  "state_background": true,
+                  "tap_action": {
+                    "action": "toggle"
+                  }
+                }
+              ],
+              "tap_action": {
+                "action": "toggle"
+              },
               "type": "custom:bubble-card"
             }
           ],
