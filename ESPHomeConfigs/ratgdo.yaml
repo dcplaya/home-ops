@@ -41,6 +41,19 @@
 #   [12..13] Tag: 16-bit folded FNV-1a over bytes [0..11] + D2D Shared PIN
 # ##################################################################
 
+substitutions:
+  # Internal ratgdo component ID prefix (matches ratgdo/esphome-ratgdo base.yaml)
+  id_prefix: gdo
+  # Default ratgdo v2 (D1 Mini Lite) hardware pinout; override in device YAML if needed
+  uart_tx_pin: D4
+  uart_rx_pin: D2
+  input_obst_pin: D7
+  status_door_pin: D0
+  status_obstruction_pin: D8
+  dry_contact_open_pin: D5
+  dry_contact_close_pin: D6
+  dry_contact_light_pin: D3
+
 packages:
   ratgdo_base:
     url: https://github.com/ratgdo/esphome-ratgdo
@@ -55,7 +68,7 @@ esp8266:
   restore_from_flash: true
 
 esphome:
-  name: ${id_prefix}
+  name: ${device_name}
   friendly_name: ${friendly_name}
   comment: ${device_description}
   name_add_mac_suffix: false
@@ -124,7 +137,7 @@ api:
   reboot_timeout: 0s
 
 ota:
-  - id: !extend ${id_prefix}_ratgdo_ota
+  - id: !extend gdo_ratgdo_ota
     password: ${ota_password}
 
 web_server:
@@ -198,7 +211,7 @@ espnow:
         }
 
 cover:
-  - id: !extend ${id_prefix}_garage_door
+  - id: !extend gdo_garage_door
     web_server:
       sorting_group_id: group_controls
       sorting_weight: 10
@@ -216,7 +229,7 @@ cover:
             - script.execute: d2d_broadcast_state
 
 light:
-  - id: !extend ${id_prefix}_light
+  - id: !extend gdo_light
     web_server:
       sorting_group_id: group_controls
       sorting_weight: 20
@@ -568,15 +581,15 @@ script:
           size_t mode = id(d2d_mode).active_index().value_or(0);
           if (mode == 1) {
             // Door Primary: broadcast STATE_SYNC (4) with open/closed + position %
-            float pos = clamp(id(${id_prefix}_garage_door).position, 0.0f, 1.0f);
-            bool is_open = (pos > 0.01f) || (id(${id_prefix}_garage_door).current_operation == cover::COVER_OPERATION_OPENING);
+            float pos = clamp(id(gdo_garage_door).position, 0.0f, 1.0f);
+            bool is_open = (pos > 0.01f) || (id(gdo_garage_door).current_operation == cover::COVER_OPERATION_OPENING);
             int pct = (int)roundf(pos * 100.0f);
             if (is_open && pct < 1) pct = 100;
             pct = clamp(pct, 0, 100);
             id(d2d_send_packet).execute(4, is_open ? 1 : 0, pct);
           } else if (mode == 2 || mode == 3) {
             // Light Primary broadcasts STATE_SYNC (4); Synced Peer (Light) broadcasts CMD_SET_STATE (3)
-            bool is_on = id(${id_prefix}_light).remote_values.is_on();
+            bool is_on = id(gdo_light).remote_values.is_on();
             int pct = is_on ? 100 : 0;
             int msg_type = (mode == 2) ? 4 : 3;
             id(d2d_send_packet).execute(msg_type, is_on ? 1 : 0, pct);
@@ -714,20 +727,20 @@ script:
               return;
             }
             if (msg_type == 1) {
-              id(${id_prefix}_garage_door).make_call().set_command_toggle().perform();
+              id(gdo_garage_door).make_call().set_command_toggle().perform();
             } else if (msg_type == 2) {
               // Compatibility with MJ-SD01 Remote Up/Down buttons: Up opens, Down closes
               int8_t step_pct = (int8_t)(arg0 & 0xFF);
               if (step_pct > 0) {
-                id(${id_prefix}_garage_door).make_call().set_command_open().perform();
+                id(gdo_garage_door).make_call().set_command_open().perform();
               } else if (step_pct < 0) {
-                id(${id_prefix}_garage_door).make_call().set_command_close().perform();
+                id(gdo_garage_door).make_call().set_command_close().perform();
               }
             } else if (msg_type == 3) {
               if (arg0 == 0 || arg1 == 0) {
-                id(${id_prefix}_garage_door).make_call().set_command_close().perform();
+                id(gdo_garage_door).make_call().set_command_close().perform();
               } else {
-                id(${id_prefix}_garage_door).make_call().set_command_open().perform();
+                id(gdo_garage_door).make_call().set_command_open().perform();
               }
             } else {
               ESP_LOGV("d2d", "RX %s not applicable in Door Primary mode", tname);
@@ -742,19 +755,19 @@ script:
               return;
             }
             if (msg_type == 1) {
-              id(${id_prefix}_light).toggle().perform();
+              id(gdo_light).toggle().perform();
             } else if (msg_type == 2) {
               int8_t step_pct = (int8_t)(arg0 & 0xFF);
-              if (step_pct > 0 && !id(${id_prefix}_light).remote_values.is_on()) {
-                id(${id_prefix}_light).turn_on().perform();
-              } else if (step_pct < 0 && id(${id_prefix}_light).remote_values.is_on()) {
-                id(${id_prefix}_light).turn_off().perform();
+              if (step_pct > 0 && !id(gdo_light).remote_values.is_on()) {
+                id(gdo_light).turn_on().perform();
+              } else if (step_pct < 0 && id(gdo_light).remote_values.is_on()) {
+                id(gdo_light).turn_off().perform();
               }
             } else if (msg_type == 3) {
               if (arg0 == 0) {
-                id(${id_prefix}_light).turn_off().perform();
+                id(gdo_light).turn_off().perform();
               } else {
-                id(${id_prefix}_light).turn_on().perform();
+                id(gdo_light).turn_on().perform();
               }
             } else {
               ESP_LOGV("d2d", "RX %s not applicable in Light Primary mode", tname);
@@ -770,15 +783,15 @@ script:
             }
             if (msg_type == 3) {
               if (arg0 == 0) {
-                if (id(${id_prefix}_light).remote_values.is_on()) {
+                if (id(gdo_light).remote_values.is_on()) {
                   id(d2d_applying_remote) = true;
-                  id(${id_prefix}_light).turn_off().perform();
+                  id(gdo_light).turn_off().perform();
                   id(d2d_applying_remote) = false;
                 }
               } else {
-                if (!id(${id_prefix}_light).remote_values.is_on()) {
+                if (!id(gdo_light).remote_values.is_on()) {
                   id(d2d_applying_remote) = true;
-                  id(${id_prefix}_light).turn_on().perform();
+                  id(gdo_light).turn_on().perform();
                   id(d2d_applying_remote) = false;
                 }
               }

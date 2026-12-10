@@ -1,5 +1,5 @@
 substitutions:
-  id_prefix: garagedoor
+  device_name: garagedoor
   friendly_name: "Garage Door"
   device_description: "ratgdo v2 Garage Door Opener"
   uart_tx_pin: D4
