@@ -1,0 +1,801 @@
+# ##################################################################
+# ratgdo v2 (ESP8266 / D1 Mini Lite) - Garage Door Opener with D2D
+# Features:
+#   - Full upstream ratgdo/esphome-ratgdo v2 garage door & light control
+#   - Runtime-configurable Direct Device-to-Device (D2D) comms via
+#     UDP broadcast and/or ESP-NOW (wire-compatible with Martin Jerry
+#     MJ-SD01, MJ-ST01, MJ-S01 wall switches and Sonoff iFan04-L)
+#   - Modes: Disabled, Door Primary, Light Primary, Synced Peer (Light)
+#   - Triggers: Always or Offline Only (HA API disconnected fallback)
+#   - 2x broadcast burst + dedup, 60s Primary heartbeat, keyed FNV-1a
+#     integrity tag, and Web UI v3 grouped controls/diagnostics
+#   - API/Wi-Fi resilience (no HA-outage reboots) & flash-persisted
+#     runtime D2D settings
+#
+# Default Hardware GPIO Pinout (ratgdo v2 / D1 Mini Lite, configurable via substitutions):
+#   - uart_tx_pin          (D4 / GPIO2)  : Security+ TX
+#   - uart_rx_pin          (D2 / GPIO4)  : Security+ RX
+#   - input_obst_pin       (D7 / GPIO13) : Obstruction Sensor Input
+#   - status_door_pin      (D0 / GPIO16) : Door Status Output
+#   - status_obstruction_pin (D8 / GPIO15) : Obstruction Status Output
+#   - dry_contact_open_pin (D5 / GPIO14) : Dry Contact Open
+#   - dry_contact_close_pin(D6 / GPIO12) : Dry Contact Close
+#   - dry_contact_light_pin(D3 / GPIO0)  : Dry Contact Light
+# ##################################################################
+#
+# D2D Binary Packet Protocol (14 bytes fixed, v1 - compatible with MJ-SD01 / MJ-ST01 / MJ-S01 / iFan04-L):
+#   [0..1]   Magic: 0x4D, 0x4A ("MJ")
+#   [2]      Version: 0x01
+#   [3]      Group ID: 1..255
+#   [4..7]   Sender ID: last 4 bytes of sender MAC address
+#   [8]      Sequence: rolling 0..255 (deduplicates bursts & UDP+ESP-NOW)
+#   [9]      Msg Type:
+#              1 = CMD_TOGGLE     (Remote -> Primary: toggle garage door or opener light)
+#              2 = CMD_DIM_STEP   (Remote -> Primary: arg0 = signed int8 % step; >0 open/on, <0 close/off)
+#              3 = CMD_SET_STATE  (Remote -> Primary / Peer <-> Peer: arg0 = on/open vs off/closed, arg1 = 0..100%)
+#              4 = STATE_SYNC     (Primary -> Remote: arg0 = open/on, arg1 = 0..100% position/brightness for LEDs)
+#              5 = STATE_REQ      (Remote/Peer -> Group: request current state)
+#              6 = BUTTON_EVENT   (Reserved for future modes: arg0 = button, arg1 = action)
+#   [10]     Arg 0
+#   [11]     Arg 1
+#   [12..13] Tag: 16-bit folded FNV-1a over bytes [0..11] + D2D Shared PIN
+# ##################################################################
+
+substitutions:
+  # Internal ratgdo component ID prefix (matches ratgdo/esphome-ratgdo base.yaml)
+  id_prefix: gdo
+  # Default ratgdo v2 (D1 Mini Lite) hardware pinout; override in device YAML if needed
+  uart_tx_pin: D4
+  uart_rx_pin: D2
+  input_obst_pin: D7
+  status_door_pin: D0
+  status_obstruction_pin: D8
+  dry_contact_open_pin: D5
+  dry_contact_close_pin: D6
+  dry_contact_light_pin: D3
+
+packages:
+  ratgdo_base:
+    url: https://github.com/ratgdo/esphome-ratgdo
+    files: [base.yaml]
+    ref: main
+    refresh: 1d
+
+esp8266:
+  board: d1_mini_lite
+  framework:
+    version: recommended
+  restore_from_flash: true
+
+esphome:
+  name: ${device_name}
+  friendly_name: ${friendly_name}
+  comment: ${device_description}
+  name_add_mac_suffix: false
+  project:
+    name: "dcplaya.ratgdo_v2_d2d"
+    version: "1.0.0"
+  on_boot:
+    priority: -100
+    then:
+      - delay: 2s
+      - lambda: |-
+          id(d2d_boot_ready) = true;
+          static const char *const MODES[] = {"Disabled", "Door Primary", "Light Primary", "Synced Peer (Light)"};
+          static const char *const TRANSPORTS[] = {"UDP", "ESP-NOW", "UDP + ESP-NOW"};
+          static const char *const TRIGGERS[] = {"Always", "Offline Only"};
+          size_t m = id(d2d_mode).active_index().value_or(0);
+          size_t t = id(d2d_transport).active_index().value_or(0);
+          size_t g = id(d2d_trigger).active_index().value_or(0);
+          ESP_LOGI("ratgdo_d2d", "Boot ready: d2d=%s (%s, %s, grp=%d)",
+                   m < 4 ? MODES[m] : "?", t < 3 ? TRANSPORTS[t] : "?", g < 2 ? TRIGGERS[g] : "?",
+                   (int)roundf(id(d2d_group_id).state));
+      - script.execute: d2d_sync_on_ready
+
+globals:
+  - id: d2d_boot_ready
+    type: bool
+    restore_value: false
+    initial_value: 'false'
+  - id: d2d_applying_remote
+    type: bool
+    restore_value: false
+    initial_value: 'false'
+  - id: d2d_tx_seq
+    type: uint8_t
+    restore_value: false
+    initial_value: '0'
+  - id: d2d_tx_buf
+    type: std::vector<uint8_t>
+    restore_value: false
+    initial_value: 'std::vector<uint8_t>{}'
+  - id: d2d_dedup_sender
+    type: uint32_t[4]
+    restore_value: false
+    initial_value: '{0, 0, 0, 0}'
+  - id: d2d_dedup_seq
+    type: uint8_t[4]
+    restore_value: false
+    initial_value: '{0, 0, 0, 0}'
+  - id: d2d_dedup_time
+    type: uint32_t[4]
+    restore_value: false
+    initial_value: '{0, 0, 0, 0}'
+  - id: d2d_dedup_idx
+    type: uint8_t
+    restore_value: false
+    initial_value: '0'
+
+logger:
+  level: DEBUG
+
+improv_serial:
+
+api:
+  id: api_server
+  # Never reboot the garage door controller just because Home Assistant restarts
+  reboot_timeout: 0s
+
+ota:
+  - id: !extend gdo_ratgdo_ota
+    password: ${ota_password}
+
+web_server:
+  port: 80
+  version: 3
+  sorting_groups:
+    - id: group_controls
+      name: "Controls"
+      sorting_weight: 10
+    - id: group_d2d
+      name: "Device-to-Device Comms"
+      sorting_weight: 20
+    - id: group_config
+      name: "Device Configuration"
+      sorting_weight: 30
+    - id: group_diag
+      name: "Diagnostics"
+      sorting_weight: 40
+
+wifi:
+  ssid: ${wifi_ssid}
+  password: ${wifi_password}
+  domain: ${wifi_domain}
+  min_auth_mode: WPA2
+  fast_connect: true
+  reboot_timeout: 2h
+  ap:
+    ssid: "${friendly_name}_AP"
+    password: ${wifi_password}
+  on_connect:
+    then:
+      - delay: 1s
+      - component.update: wifi_channel
+      - script.execute: d2d_sync_on_ready
+
+captive_portal:
+
+time:
+  - platform: homeassistant
+    id: homeassistant_time
+
+# Direct Device-to-Device Transports (runtime-selectable via Web UI / HA)
+udp:
+  - id: d2d_udp
+    port: 18512
+    addresses:
+      - "255.255.255.255"
+    on_receive:
+      then:
+        - lambda: |-
+            if (data.size() == 14 && data[0] == 0x4D && data[1] == 0x4A && data[2] == 0x01) {
+              uint32_t sender = ((uint32_t)data[4] << 24) | ((uint32_t)data[5] << 16) | ((uint32_t)data[6] << 8) | data[7];
+              uint16_t rx_tag = ((uint16_t)data[12] << 8) | data[13];
+              id(d2d_handle_packet).execute(1, data[3], (int32_t)sender, data[8], data[9], data[10], data[11], rx_tag);
+            } else if (data.size() >= 2 && data[0] == 0x4D && data[1] == 0x4A) {
+              ESP_LOGW("d2d", "Ignored malformed UDP packet (size=%u, ver=%u)", (unsigned)data.size(), data.size() >= 3 ? (unsigned)data[2] : 0u);
+            }
+
+espnow:
+  id: d2d_espnow
+  auto_add_peer: true
+  enable_on_boot: true
+  on_receive:
+    - lambda: |-
+        if (size == 14 && data[0] == 0x4D && data[1] == 0x4A && data[2] == 0x01) {
+          uint32_t sender = ((uint32_t)data[4] << 24) | ((uint32_t)data[5] << 16) | ((uint32_t)data[6] << 8) | data[7];
+          uint16_t rx_tag = ((uint16_t)data[12] << 8) | data[13];
+          id(d2d_handle_packet).execute(2, data[3], (int32_t)sender, data[8], data[9], data[10], data[11], rx_tag);
+        } else if (size >= 2 && data[0] == 0x4D && data[1] == 0x4A) {
+          ESP_LOGW("d2d", "Ignored malformed ESPNOW packet (size=%u, ver=%u)", (unsigned)size, size >= 3 ? (unsigned)data[2] : 0u);
+        }
+
+cover:
+  - id: !extend gdo_garage_door
+    web_server:
+      sorting_group_id: group_controls
+      sorting_weight: 10
+    on_opened:
+      - if:
+          condition:
+            - lambda: "return id(d2d_boot_ready) && id(d2d_mode).active_index().value_or(0) == 1;"
+          then:
+            - script.execute: d2d_broadcast_state
+    on_closed:
+      - if:
+          condition:
+            - lambda: "return id(d2d_boot_ready) && id(d2d_mode).active_index().value_or(0) == 1;"
+          then:
+            - script.execute: d2d_broadcast_state
+
+light:
+  - id: !extend gdo_light
+    web_server:
+      sorting_group_id: group_controls
+      sorting_weight: 20
+    on_state:
+      then:
+        - if:
+            condition:
+              - lambda: |-
+                  size_t mode = id(d2d_mode).active_index().value_or(0);
+                  return id(d2d_boot_ready) && !id(d2d_applying_remote) && (mode == 2 || mode == 3);
+            then:
+              - script.execute: d2d_broadcast_state
+
+select:
+  - platform: template
+    name: "D2D Mode"
+    id: d2d_mode
+    optimistic: true
+    restore_value: true
+    initial_option: "Disabled"
+    entity_category: config
+    options:
+      - "Disabled"
+      - "Door Primary"
+      - "Light Primary"
+      - "Synced Peer (Light)"
+    web_server:
+      sorting_group_id: group_d2d
+      sorting_weight: 10
+    on_value:
+      then:
+        - if:
+            condition:
+              - lambda: "return id(d2d_boot_ready);"
+            then:
+              - lambda: |-
+                  static const char *const MODES[] = {"Disabled", "Door Primary", "Light Primary", "Synced Peer (Light)"};
+                  size_t m = id(d2d_mode).active_index().value_or(0);
+                  ESP_LOGI("d2d", "D2D mode changed to %s", m < 4 ? MODES[m] : "?");
+              - script.execute: d2d_sync_on_ready
+
+  - platform: template
+    name: "D2D Transport"
+    id: d2d_transport
+    optimistic: true
+    restore_value: true
+    initial_option: "UDP"
+    entity_category: config
+    options:
+      - "UDP"
+      - "ESP-NOW"
+      - "UDP + ESP-NOW"
+    web_server:
+      sorting_group_id: group_d2d
+      sorting_weight: 20
+    on_value:
+      then:
+        - if:
+            condition:
+              - lambda: "return id(d2d_boot_ready);"
+            then:
+              - script.execute: d2d_sync_on_ready
+
+  - platform: template
+    name: "D2D Trigger"
+    id: d2d_trigger
+    optimistic: true
+    restore_value: true
+    initial_option: "Always"
+    entity_category: config
+    options:
+      - "Always"
+      - "Offline Only"
+    web_server:
+      sorting_group_id: group_d2d
+      sorting_weight: 30
+    on_value:
+      then:
+        - if:
+            condition:
+              - lambda: "return id(d2d_boot_ready);"
+            then:
+              - script.execute: d2d_sync_on_ready
+
+number:
+  - platform: template
+    name: "D2D Group ID"
+    id: d2d_group_id
+    optimistic: true
+    restore_value: true
+    mode: box
+    min_value: 1
+    max_value: 255
+    step: 1
+    initial_value: 1
+    entity_category: config
+    web_server:
+      sorting_group_id: group_d2d
+      sorting_weight: 40
+    on_value:
+      then:
+        - if:
+            condition:
+              - lambda: "return id(d2d_boot_ready);"
+            then:
+              - script.execute: d2d_sync_on_ready
+
+  - platform: template
+    name: "D2D Shared PIN"
+    id: d2d_pin
+    optimistic: true
+    restore_value: true
+    mode: box
+    min_value: 0
+    max_value: 65535
+    step: 1
+    initial_value: 0
+    entity_category: config
+    web_server:
+      sorting_group_id: group_d2d
+      sorting_weight: 45
+    on_value:
+      then:
+        - if:
+            condition:
+              - lambda: "return id(d2d_boot_ready);"
+            then:
+              - script.execute: d2d_sync_on_ready
+
+button:
+  - platform: template
+    name: "D2D Sync Now"
+    id: d2d_sync_now
+    entity_category: config
+    web_server:
+      sorting_group_id: group_d2d
+      sorting_weight: 50
+    on_press:
+      - script.execute: d2d_sync_on_ready
+
+binary_sensor:
+  - platform: status
+    id: ha_is_connected
+    internal: true
+    on_press:
+      then:
+        - lambda: |-
+            ESP_LOGI("ratgdo_d2d", "Home Assistant API connected (d2d_trigger=%s)",
+                     id(d2d_trigger).active_index().value_or(0) == 1 ? "Offline Only" : "Always");
+    on_release:
+      then:
+        - lambda: |-
+            ESP_LOGW("ratgdo_d2d", "Home Assistant API disconnected");
+        # When HA disconnects in Offline Only mode, immediately sync D2D group state
+        - if:
+            condition:
+              - lambda: "return id(d2d_boot_ready) && id(d2d_trigger).active_index().value_or(0) == 1;"
+            then:
+              - lambda: 'ESP_LOGI("d2d", "HA offline in Offline Only mode -> triggering D2D sync");'
+              - script.execute: d2d_sync_on_ready
+
+sensor:
+  - platform: uptime
+    name: "Uptime"
+    type: timestamp
+    entity_category: diagnostic
+    web_server:
+      sorting_group_id: group_diag
+      sorting_weight: 30
+
+  - platform: wifi_signal
+    name: "Signal"
+    update_interval: 15s
+    entity_category: diagnostic
+    web_server:
+      sorting_group_id: group_diag
+      sorting_weight: 10
+
+  - platform: template
+    name: "Wi-Fi Channel"
+    id: wifi_channel
+    icon: "mdi:wifi-marker"
+    accuracy_decimals: 0
+    update_interval: 60s
+    entity_category: diagnostic
+    web_server:
+      sorting_group_id: group_diag
+      sorting_weight: 20
+    lambda: |-
+      return WiFi.channel();
+
+text_sensor:
+  - platform: version
+    name: "ESPHome Version"
+    hide_timestamp: true
+    entity_category: diagnostic
+    web_server:
+      sorting_group_id: group_diag
+      sorting_weight: 50
+
+  - platform: wifi_info
+    ip_address:
+      name: "IP Address"
+      icon: mdi:wifi
+      entity_category: diagnostic
+      web_server:
+        sorting_group_id: group_diag
+        sorting_weight: 60
+    ssid:
+      name: "Connected SSID"
+      icon: mdi:wifi-strength-2
+      entity_category: diagnostic
+      web_server:
+        sorting_group_id: group_diag
+        sorting_weight: 70
+
+  - platform: template
+    name: "D2D Last Activity"
+    id: d2d_last_activity
+    icon: "mdi:swap-horizontal"
+    entity_category: diagnostic
+    web_server:
+      sorting_group_id: group_diag
+      sorting_weight: 40
+
+interval:
+  - interval: 60s
+    then:
+      # Self-healing periodic state sync from Door/Light Primary to wall switch Remotes
+      - if:
+          condition:
+            - lambda: |-
+                size_t mode = id(d2d_mode).active_index().value_or(0);
+                return id(d2d_boot_ready) && (mode == 1 || mode == 2);
+          then:
+            - script.execute: d2d_broadcast_state
+
+script:
+  # ###########################################
+  # ##      Direct Device-to-Device Comms    ##
+  # ###########################################
+
+  - id: d2d_transmit_once
+    then:
+      - if:
+          condition:
+            and:
+              - lambda: |-
+                  size_t t = id(d2d_transport).active_index().value_or(0);
+                  return !id(d2d_tx_buf).empty() && (t == 0 || t == 2);
+              - wifi.connected:
+          then:
+            - udp.write:
+                id: d2d_udp
+                data: !lambda "return id(d2d_tx_buf);"
+      - if:
+          condition:
+            - lambda: |-
+                size_t t = id(d2d_transport).active_index().value_or(0);
+                return !id(d2d_tx_buf).empty() && (t == 1 || t == 2);
+          then:
+            - espnow.broadcast:
+                wait_for_sent: false
+                data: !lambda "return id(d2d_tx_buf);"
+
+  - id: d2d_send_packet
+    mode: queued
+    max_runs: 6
+    parameters:
+      msg_type: int
+      arg0: int
+      arg1: int
+    then:
+      - lambda: |-
+          size_t mode = id(d2d_mode).active_index().value_or(0);
+          size_t trigger = id(d2d_trigger).active_index().value_or(0);
+          bool d2d_active = (mode != 0) && (trigger == 0 || !id(ha_is_connected).state);
+          const char *tname = (msg_type == 1) ? "TOGGLE" :
+                              (msg_type == 2) ? "STEP" :
+                              (msg_type == 3) ? "SET" :
+                              (msg_type == 4) ? "SYNC" :
+                              (msg_type == 5) ? "REQ" : "EVT";
+          if (!d2d_active) {
+            id(d2d_tx_buf).clear();
+            ESP_LOGV("d2d", "TX %s suppressed (mode=%u, trigger=%u, ha=%d)",
+                     tname, (unsigned)mode, (unsigned)trigger, id(ha_is_connected).state ? 1 : 0);
+            return;
+          }
+          size_t sel_tr = id(d2d_transport).active_index().value_or(0);
+          bool wifi_ok = wifi::global_wifi_component != nullptr && wifi::global_wifi_component->is_connected();
+          bool will_udp = (sel_tr == 0 || sel_tr == 2) && wifi_ok;
+          bool will_espnow = (sel_tr == 1 || sel_tr == 2);
+          if (!will_udp && !will_espnow) {
+            id(d2d_tx_buf).clear();
+            ESP_LOGW("d2d", "TX skipped (%s): UDP selected but Wi-Fi disconnected", tname);
+            id(d2d_last_activity).publish_state("TX SKIPPED (Wi-Fi down)");
+            return;
+          }
+          uint8_t mac[6];
+          get_mac_address_raw(mac);
+          id(d2d_tx_seq) = (uint8_t)(id(d2d_tx_seq) + 1);
+          uint8_t group_id = (uint8_t)clamp((int)roundf(id(d2d_group_id).state), 1, 255);
+          uint8_t frame[12] = {
+            0x4D, 0x4A, 0x01,
+            group_id,
+            mac[2], mac[3], mac[4], mac[5],
+            id(d2d_tx_seq),
+            (uint8_t)(msg_type & 0xFF),
+            (uint8_t)(arg0 & 0xFF),
+            (uint8_t)(arg1 & 0xFF)
+          };
+          // 16-bit folded FNV-1a integrity/authentication tag keyed with D2D Shared PIN
+          uint16_t pin = (uint16_t)clamp((int)roundf(id(d2d_pin).state), 0, 65535);
+          uint32_t h = 2166136261u;
+          for (int i = 0; i < 12; i++) {
+            h ^= frame[i];
+            h *= 16777619u;
+          }
+          h ^= (uint8_t)(pin >> 8);
+          h *= 16777619u;
+          h ^= (uint8_t)(pin & 0xFF);
+          h *= 16777619u;
+          uint16_t tag = (uint16_t)((h >> 16) ^ (h & 0xFFFF));
+
+          id(d2d_tx_buf).assign(frame, frame + 12);
+          id(d2d_tx_buf).push_back((uint8_t)(tag >> 8));
+          id(d2d_tx_buf).push_back((uint8_t)(tag & 0xFF));
+
+          const char *tr_str = (will_udp && will_espnow) ? "UDP+ESPNOW" :
+                               will_udp ? "UDP" :
+                               (sel_tr == 2) ? "ESPNOW(no-wifi)" : "ESPNOW";
+          char status[40];
+          snprintf(status, sizeof(status), "TX grp=%u %s (%d,%d)", group_id, tname, arg0, arg1);
+          id(d2d_last_activity).publish_state(status);
+          ESP_LOGD("d2d", "TX[%s] grp=%u seq=%u %s (%d,%d) tag=%04X",
+                   tr_str, group_id, id(d2d_tx_seq), tname, arg0, arg1, tag);
+      - if:
+          condition:
+            - lambda: "return !id(d2d_tx_buf).empty();"
+          then:
+            # 2x burst with identical seq improves broadcast reliability; receivers deduplicate on (sender, seq)
+            - script.execute: d2d_transmit_once
+            - delay: 25ms
+            - script.execute: d2d_transmit_once
+
+  - id: d2d_broadcast_state
+    then:
+      - lambda: |-
+          size_t mode = id(d2d_mode).active_index().value_or(0);
+          if (mode == 1) {
+            // Door Primary: broadcast STATE_SYNC (4) with open/closed + position %
+            float pos = clamp(id(gdo_garage_door).position, 0.0f, 1.0f);
+            bool is_open = (pos > 0.01f) || (id(gdo_garage_door).current_operation == cover::COVER_OPERATION_OPENING);
+            int pct = (int)roundf(pos * 100.0f);
+            if (is_open && pct < 1) pct = 100;
+            pct = clamp(pct, 0, 100);
+            id(d2d_send_packet).execute(4, is_open ? 1 : 0, pct);
+          } else if (mode == 2 || mode == 3) {
+            // Light Primary broadcasts STATE_SYNC (4); Synced Peer (Light) broadcasts CMD_SET_STATE (3)
+            bool is_on = id(gdo_light).remote_values.is_on();
+            int pct = is_on ? 100 : 0;
+            int msg_type = (mode == 2) ? 4 : 3;
+            id(d2d_send_packet).execute(msg_type, is_on ? 1 : 0, pct);
+          }
+
+  - id: d2d_sync_on_ready
+    then:
+      - lambda: |-
+          if (!id(d2d_boot_ready)) return;
+          size_t mode = id(d2d_mode).active_index().value_or(0);
+          if (mode == 1 || mode == 2) {
+            id(d2d_broadcast_state).execute();
+          } else if (mode == 3) {
+            id(d2d_send_packet).execute(5, 0, 0);  // MSG_STATE_REQ
+          }
+
+  # transport: 1 = UDP, 2 = ESP-NOW
+  - id: d2d_handle_packet
+    mode: queued
+    max_runs: 6
+    parameters:
+      transport: int
+      group_id: int
+      sender_id: int
+      seq: int
+      msg_type: int
+      arg0: int
+      arg1: int
+      rx_tag: int
+    then:
+      - lambda: |-
+          size_t mode = id(d2d_mode).active_index().value_or(0);
+          size_t trigger = id(d2d_trigger).active_index().value_or(0);
+          size_t sel_transport = id(d2d_transport).active_index().value_or(0);
+          bool ha_conn = id(ha_is_connected).state;
+          const char *tr_name = (transport == 1) ? "UDP" : "ESPNOW";
+
+          // Gate on D2D mode & trigger policy
+          if (mode == 0) {
+            ESP_LOGV("d2d", "RX[%s] ignored: D2D Disabled", tr_name);
+            return;
+          }
+          if (trigger == 1 && ha_conn) {
+            ESP_LOGV("d2d", "RX[%s] ignored: Offline Only while HA connected", tr_name);
+            return;
+          }
+
+          // Gate on selected transport (0=UDP, 1=ESP-NOW, 2=Both)
+          if (transport == 1 && sel_transport == 1) {
+            ESP_LOGD("d2d", "RX[UDP] ignored: transport mismatch (selected=ESP-NOW)");
+            return;
+          }
+          if (transport == 2 && sel_transport == 0) {
+            ESP_LOGD("d2d", "RX[ESPNOW] ignored: transport mismatch (selected=UDP)");
+            return;
+          }
+
+          // Filter by Group ID
+          int my_group = clamp((int)roundf(id(d2d_group_id).state), 1, 255);
+          if (group_id != my_group) {
+            ESP_LOGV("d2d", "RX[%s] ignored: group %d != %d", tr_name, group_id, my_group);
+            return;
+          }
+
+          // Ignore our own reflected broadcasts
+          uint8_t mac[6];
+          get_mac_address_raw(mac);
+          uint32_t my_id = ((uint32_t)mac[2] << 24) | ((uint32_t)mac[3] << 16) | ((uint32_t)mac[4] << 8) | mac[5];
+          uint32_t src_id = (uint32_t)sender_id;
+          if (src_id == my_id) return;
+
+          // Verify 16-bit keyed FNV-1a integrity/authentication tag
+          uint8_t frame[12] = {
+            0x4D, 0x4A, 0x01,
+            (uint8_t)(group_id & 0xFF),
+            (uint8_t)((src_id >> 24) & 0xFF),
+            (uint8_t)((src_id >> 16) & 0xFF),
+            (uint8_t)((src_id >> 8) & 0xFF),
+            (uint8_t)(src_id & 0xFF),
+            (uint8_t)(seq & 0xFF),
+            (uint8_t)(msg_type & 0xFF),
+            (uint8_t)(arg0 & 0xFF),
+            (uint8_t)(arg1 & 0xFF)
+          };
+          uint16_t pin = (uint16_t)clamp((int)roundf(id(d2d_pin).state), 0, 65535);
+          uint32_t h = 2166136261u;
+          for (int i = 0; i < 12; i++) {
+            h ^= frame[i];
+            h *= 16777619u;
+          }
+          h ^= (uint8_t)(pin >> 8);
+          h *= 16777619u;
+          h ^= (uint8_t)(pin & 0xFF);
+          h *= 16777619u;
+          uint16_t expected_tag = (uint16_t)((h >> 16) ^ (h & 0xFFFF));
+          if ((uint16_t)(rx_tag & 0xFFFF) != expected_tag) {
+            ESP_LOGW("d2d", "Dropped %s packet from %08lX (grp=%d): PIN/tag mismatch", tr_name, (unsigned long)src_id, group_id);
+            id(d2d_last_activity).publish_state("RX DROPPED (PIN mismatch)");
+            return;
+          }
+
+          // Deduplicate packets (burst repeats & UDP + ESP-NOW)
+          uint32_t now = millis();
+          uint8_t seq_u8 = (uint8_t)(seq & 0xFF);
+          for (int i = 0; i < 4; i++) {
+            if (id(d2d_dedup_sender)[i] == src_id &&
+                id(d2d_dedup_seq)[i] == seq_u8 &&
+                (uint32_t)(now - id(d2d_dedup_time)[i]) < 1500) {
+              ESP_LOGV("d2d", "RX[%s] dup dropped: src=%08lX seq=%u", tr_name, (unsigned long)src_id, seq_u8);
+              return;
+            }
+          }
+          uint8_t idx = id(d2d_dedup_idx) % 4;
+          id(d2d_dedup_sender)[idx] = src_id;
+          id(d2d_dedup_seq)[idx] = seq_u8;
+          id(d2d_dedup_time)[idx] = now;
+          id(d2d_dedup_idx) = (uint8_t)((idx + 1) % 4);
+
+          const char *tname = (msg_type == 1) ? "TOGGLE" :
+                              (msg_type == 2) ? "STEP" :
+                              (msg_type == 3) ? "SET" :
+                              (msg_type == 4) ? "SYNC" :
+                              (msg_type == 5) ? "REQ" : "EVT";
+          char status[44];
+          snprintf(status, sizeof(status), "RX %s grp=%d %s (%d,%d)", tr_name, group_id, tname, arg0, arg1);
+          id(d2d_last_activity).publish_state(status);
+          ESP_LOGD("d2d", "RX[%s] grp=%d src=%08lX seq=%u %s (%d,%d)",
+                   tr_name, group_id, (unsigned long)src_id, seq_u8, tname, arg0, arg1);
+
+          // ---- Mode 1: Door Primary (wall switch controls garage door) ----
+          if (mode == 1) {
+            if (msg_type == 5) {
+              // STATE_REQ -> reply with current door state so Remotes sync LEDs
+              id(d2d_broadcast_state).execute();
+              return;
+            }
+            if (msg_type == 1) {
+              id(gdo_garage_door).make_call().set_command_toggle().perform();
+            } else if (msg_type == 2) {
+              // Compatibility with MJ-SD01 Remote Up/Down buttons: Up opens, Down closes
+              int8_t step_pct = (int8_t)(arg0 & 0xFF);
+              if (step_pct > 0) {
+                id(gdo_garage_door).make_call().set_command_open().perform();
+              } else if (step_pct < 0) {
+                id(gdo_garage_door).make_call().set_command_close().perform();
+              }
+            } else if (msg_type == 3) {
+              if (arg0 == 0 || arg1 == 0) {
+                id(gdo_garage_door).make_call().set_command_close().perform();
+              } else {
+                id(gdo_garage_door).make_call().set_command_open().perform();
+              }
+            } else {
+              ESP_LOGV("d2d", "RX %s not applicable in Door Primary mode", tname);
+            }
+            return;
+          }
+
+          // ---- Mode 2: Light Primary (wall switch controls opener light) ----
+          if (mode == 2) {
+            if (msg_type == 5) {
+              id(d2d_broadcast_state).execute();
+              return;
+            }
+            if (msg_type == 1) {
+              id(gdo_light).toggle().perform();
+            } else if (msg_type == 2) {
+              int8_t step_pct = (int8_t)(arg0 & 0xFF);
+              if (step_pct > 0 && !id(gdo_light).remote_values.is_on()) {
+                id(gdo_light).turn_on().perform();
+              } else if (step_pct < 0 && id(gdo_light).remote_values.is_on()) {
+                id(gdo_light).turn_off().perform();
+              }
+            } else if (msg_type == 3) {
+              if (arg0 == 0) {
+                id(gdo_light).turn_off().perform();
+              } else {
+                id(gdo_light).turn_on().perform();
+              }
+            } else {
+              ESP_LOGV("d2d", "RX %s not applicable in Light Primary mode", tname);
+            }
+            return;
+          }
+
+          // ---- Mode 3: Synced Peer (Light) ----
+          if (mode == 3) {
+            if (msg_type == 5) {
+              id(d2d_broadcast_state).execute();
+              return;
+            }
+            if (msg_type == 3) {
+              if (arg0 == 0) {
+                if (id(gdo_light).remote_values.is_on()) {
+                  id(d2d_applying_remote) = true;
+                  id(gdo_light).turn_off().perform();
+                  id(d2d_applying_remote) = false;
+                }
+              } else {
+                if (!id(gdo_light).remote_values.is_on()) {
+                  id(d2d_applying_remote) = true;
+                  id(gdo_light).turn_on().perform();
+                  id(d2d_applying_remote) = false;
+                }
+              }
+            } else {
+              ESP_LOGV("d2d", "RX %s not applicable in Synced Peer (Light) mode", tname);
+            }
+          }
