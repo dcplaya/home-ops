@@ -10,7 +10,7 @@ spec:
     mediaType: application/vnd.cncf.helm.chart.content.v1.tar+gzip
     operation: copy
   ref:
-    tag: v1.19.6
+    tag: v1.20.10
   url: oci://ghcr.io/rook/rook-ceph-cluster
 ---
 # yaml-language-server: $schema=https://kubernetes-schemas.pages.dev/helm.toolkit.fluxcd.io/helmrelease_v2.json
@@ -32,6 +32,11 @@ spec:
     remediation:
       retries: 3
   values:
+    # Keep Ceph pinned to Squid (v19.2.3) during the Rook upgrade;
+    # upgrade Ceph to v19.2.6 / v20.2.4 separately once Rook is updated and Ceph is healthy.
+    cephImage:
+      repository: quay.io/ceph/ceph
+      tag: v19.2.3
     monitoring:
       enabled: true
       createPrometheusRules: true
