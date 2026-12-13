@@ -36,7 +36,7 @@ spec:
     # upgrade Ceph to v19.2.6 / v20.2.4 separately once Rook is updated and Ceph is healthy.
     cephImage:
       repository: quay.io/ceph/ceph
-      tag: v19.2.3
+      tag: v19.2.7
     monitoring:
       enabled: true
       createPrometheusRules: true
