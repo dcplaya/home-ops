@@ -29,6 +29,9 @@ spec:
       retries: -1
   upgrade:
     cleanupOnFail: true
+    # Rolling 22 OSDs / CephX key rotations can exceed Helm's timeout; avoid Helm
+    # timing out and attempting an unsupported Ceph downgrade rollback.
+    disableWait: true
     remediation:
       retries: 3
   values:
