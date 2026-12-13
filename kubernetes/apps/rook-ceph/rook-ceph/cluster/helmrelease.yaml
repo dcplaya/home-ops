@@ -76,7 +76,10 @@ spec:
         disable: false
       csi:
         readAffinity:
-          enabled: true
+          # Disabled due to Ceph v21.2.0 OSD regression rejecting kernel CephFS writes
+          # carrying localize_reads with -EINVAL ("localized reads with rwordered not allowed").
+          # Re-enable once Ceph fixes this in v21.2.1+.
+          enabled: false
       dashboard:
         enabled: true
         urlPrefix: /
