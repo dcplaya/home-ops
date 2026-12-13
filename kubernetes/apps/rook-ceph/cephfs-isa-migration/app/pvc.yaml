@@ -1,0 +1,41 @@
+---
+apiVersion: v1
+kind: PersistentVolume
+metadata:
+  name: ceph-filesystem-isa-migration-root
+spec:
+  accessModes:
+    - ReadWriteMany
+  capacity:
+    storage: 250T
+  storageClassName: "ceph-filesystem"
+  csi:
+    driver: rook-ceph.cephfs.csi.ceph.com
+    nodeStageSecretRef:
+      # workhorse has `mds: allow rwp, allow rw path=/` required for ceph.dir.layout.pool setxattr
+      name: rook-ceph-client-workhorse
+      namespace: rook-ceph
+    volumeAttributes:
+      clusterID: rook-ceph
+      fsName: ceph-filesystem
+      staticVolume: "true"
+      rootPath: "/"
+    volumeHandle: ceph-filesystem-isa-migration-root
+  persistentVolumeReclaimPolicy: Retain
+  volumeMode: Filesystem
+---
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: ceph-filesystem-isa-migration-root
+  labels:
+    backup: "false"
+spec:
+  accessModes:
+    - ReadWriteMany
+  storageClassName: "ceph-filesystem"
+  resources:
+    requests:
+      storage: 250T
+  volumeMode: Filesystem
+  volumeName: ceph-filesystem-isa-migration-root
