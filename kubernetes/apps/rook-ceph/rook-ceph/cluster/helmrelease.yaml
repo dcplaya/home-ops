@@ -32,11 +32,11 @@ spec:
     remediation:
       retries: 3
   values:
-    # Keep Ceph pinned to Squid (v19.2.3) during the Rook upgrade;
-    # upgrade Ceph to v19.2.6 / v20.2.4 separately once Rook is updated and Ceph is healthy.
+    # Pin Ceph Tentacle (v20.2.5) explicitly so future Rook chart updates
+    # don't trigger simultaneous Rook + Ceph upgrades.
     cephImage:
       repository: quay.io/ceph/ceph
-      tag: v19.2.3
+      tag: v20.2.5
     monitoring:
       enabled: true
       createPrometheusRules: true
@@ -51,13 +51,6 @@ spec:
         parentRefs:
         - name: envoy-internal
           namespace: network
-    # security:
-    #   cephx:
-    #     daemon:
-    #       keyRotationPolicy: KeyGeneration
-    #       keyGeneration: 2
-    #   keyRotation:
-    #     enabled: true
     configOverride: |
       [osd]
       osd_max_backfills = 6
@@ -86,6 +79,18 @@ spec:
         urlPrefix: /
         ssl: false
         prometheusEndpoint: http://kube-prometheus-stack-prometheus.observability.svc:9090
+      healthCheck:
+        # Mute expected non-core AES client warnings until Talos nodes run Linux kernel 7.0+
+        # and CSI/CephClient keys can be migrated to aes256k (change to unmute afterwards).
+        muteHealthWarning:
+          AUTH_INSECURE_ROTATING_SERVICE_KEY_TYPE:
+            policy: mute
+          AUTH_INSECURE_CLIENT_KEY_TYPE:
+            policy: mute
+          AUTH_INSECURE_KEYS_ALLOWED:
+            policy: mute
+          AUTH_INSECURE_KEYS_CREATABLE:
+            policy: mute
       mgr:
         modules:
         # - name: diskprediction_local
@@ -94,14 +99,24 @@ spec:
           enabled: true
         - name: pg_autoscaler
           enabled: true
+        # Disabled per Rook v1.20 upgrade guide before upgrading to Ceph Tentacle (v20)
         - name: rook
-          enabled: true
+          enabled: false
       mon:
         count: 3
         allowMultiplePerNode: false
       network:
         connections:
           requireMsgr2: true
+      security:
+        cephx:
+          # Rotate core daemon keys to aes256k alongside the Ceph upgrade to resolve CVE-2025-30156
+          daemon:
+            keyRotationPolicy: KeyGeneration
+            keyGeneration: 2
+          csi:
+            # Required until Kubernetes nodes run Linux kernel 7.0+ (currently 6.18.x)
+            keyType: aes
       resources:
         osd:
           requests:
