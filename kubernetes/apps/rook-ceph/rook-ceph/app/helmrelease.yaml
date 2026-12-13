@@ -39,9 +39,6 @@ spec:
     logLevel: INFO
     csi:
       installCsiOperator: true
-      createCsiOperatorResources: true
-      serviceMonitor:
-        enabled: true
     enableDiscoveryDaemon: true
     image:
       repository: ghcr.io/rook/ceph

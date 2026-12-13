@@ -35,7 +35,7 @@ spec:
     remediation:
       retries: 3
   values:
-    # Pin Ceph Tentacle (v20.2.5) explicitly so future Rook chart updates
+    # Pin Ceph Umbrella (v21.2.0) explicitly so future Rook chart updates
     # don't trigger simultaneous Rook + Ceph upgrades.
     cephImage:
       repository: quay.io/ceph/ceph
@@ -298,6 +298,17 @@ spec:
           erasureCoded:
             dataChunks: 4
             codingChunks: 2
+        - name: ec-4-2-isa
+          failureDomain: host
+          deviceClass: hdd
+          erasureCoded:
+            dataChunks: 4
+            codingChunks: 2
+            algorithm: isa
+            technique: reed_sol_van
+            stripeUnit: 16Ki
+          parameters:
+            allow_ec_optimizations: "true"
         metadataServer:
           activeCount: 1
           activeStandby: true
@@ -321,7 +332,7 @@ spec:
         enabled: true
         isDefault: false
         name: ceph-filesystem
-        pool: erasurecoded
+        pool: ec-4-2-isa
         reclaimPolicy: Delete
         allowVolumeExpansion: true
         parameters:
