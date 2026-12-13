@@ -67,6 +67,7 @@
       matchPackageNames: [
         "ghcr.io/rook/rook-ceph",
         "ghcr.io/rook/rook-ceph-cluster",
+        "ghcr.io/home-operations/charts-mirror/ceph-csi-drivers",
       ],
       group: {
         commitMessageTopic: "{{{groupName}}} group",
