@@ -10,6 +10,7 @@ spec:
   name: backups
   # filesystemName is the metadata name of the CephFilesystem CR where the subvolume group will be created
   filesystemName: ceph-filesystem
+  dataPoolName: ceph-filesystem-ec-4-2-isa
   # reference https://docs.ceph.com/en/latest/cephfs/fs-volumes/#pinning-subvolumes-and-subvolume-groups
   # only one out of (export, distributed, random) can be set at a time
   # by default pinning is set with value: distributed=1
@@ -30,6 +31,7 @@ spec:
   name: media
   # filesystemName is the metadata name of the CephFilesystem CR where the subvolume group will be created
   filesystemName: ceph-filesystem
+  dataPoolName: ceph-filesystem-ec-4-2-isa
   # reference https://docs.ceph.com/en/latest/cephfs/fs-volumes/#pinning-subvolumes-and-subvolume-groups
   # only one out of (export, distributed, random) can be set at a time
   # by default pinning is set with value: distributed=1
@@ -50,6 +52,7 @@ spec:
   name: security
   # filesystemName is the metadata name of the CephFilesystem CR where the subvolume group will be created
   filesystemName: ceph-filesystem
+  dataPoolName: ceph-filesystem-ec-4-2-isa
   # reference https://docs.ceph.com/en/latest/cephfs/fs-volumes/#pinning-subvolumes-and-subvolume-groups
   # only one out of (export, distributed, random) can be set at a time
   # by default pinning is set with value: distributed=1
@@ -74,6 +77,7 @@ spec:
   name: downloads
   # filesystemName is the metadata name of the CephFilesystem CR where the subvolume group will be created
   filesystemName: ceph-filesystem
+  dataPoolName: ceph-filesystem-ec-4-2-isa
   # reference https://docs.ceph.com/en/latest/cephfs/fs-volumes/#pinning-subvolumes-and-subvolume-groups
   # only one out of (export, distributed, random) can be set at a time
   # by default pinning is set with value: distributed=1
