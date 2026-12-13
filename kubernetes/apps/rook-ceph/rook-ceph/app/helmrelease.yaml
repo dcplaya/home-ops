@@ -10,7 +10,7 @@ spec:
     mediaType: application/vnd.cncf.helm.chart.content.v1.tar+gzip
     operation: copy
   ref:
-    tag: v1.19.6
+    tag: v1.20.10
   url: oci://ghcr.io/rook/rook-ceph
 ---
 # yaml-language-server: $schema=https://kubernetes-schemas.pages.dev/helm.toolkit.fluxcd.io/helmrelease_v2.json
@@ -25,9 +25,11 @@ spec:
     kind: OCIRepository
     name: rook-ceph
   install:
+    crds: CreateReplace
     remediation:
       retries: -1
   upgrade:
+    crds: CreateReplace
     cleanupOnFail: true
     remediation:
       retries: 3
@@ -36,13 +38,8 @@ spec:
     # Options: `ERROR`, `WARNING`, `INFO`, `DEBUG`
     logLevel: INFO
     csi:
-      rookUseCsiOperator: true
-      enableRbdDriver: true
-      enableCephfsDriver: true
-      # NOTE: needed to allow cephfs mounts to work reliably
-      cephFSKernelMountOptions: ms_mode=prefer-secure
-      # NOTE: Enable the driver and shapshotter if you want to use CephFS
-      enableLiveness: true
+      installCsiOperator: true
+      createCsiOperatorResources: true
       serviceMonitor:
         enabled: true
     enableDiscoveryDaemon: true
