@@ -145,14 +145,24 @@ data:
 
             probe = os.path.join(volumes_dir, f"{PROBE_NAME}.{os.getpid()}")
             try:
+                # Two synced writes immediately catch OSD -EINVAL rejections (e.g., localize_reads)
+                # before touching any real data.
+                payload = os.urandom(64 * 1024)
                 with open(probe, "wb") as fh:
-                    fh.write(b"ok\n")
+                    for _ in range(2):
+                        fh.write(payload)
+                        fh.flush()
+                        os.fsync(fh.fileno())
                 pool = get_xattr_str(probe, "ceph.file.layout.pool")
                 if pool != TARGET_POOL:
                     raise RuntimeError(
                         f"Probe file landed on pool '{pool}' instead of '{TARGET_POOL}'. Aborting."
                     )
-                log(f"Verified probe file created in {volumes_dir} landed on pool '{pool}'.")
+                with open(probe, "rb") as fh:
+                    readback = fh.read()
+                if readback != payload + payload:
+                    raise RuntimeError("Probe file readback mismatch. Aborting.")
+                log(f"Verified 128 KiB synced probe in {volumes_dir} landed on pool '{pool}'.")
             finally:
                 try:
                     os.unlink(probe)
