@@ -1,4 +1,4 @@
-argcomplete==3.8.0
+argcomplete==3.9.1
 cachetools==8.0.5
 certifi==2026.11.20
 charset-normalizer==3.5.3
