@@ -14,7 +14,7 @@ spec:
       terminationGracePeriodSeconds: 60
       containers:
         - name: migrate
-          image: docker.io/library/python:3.13-slim
+          image: docker.io/library/python:3.15-slim
           command: ["python3", "/scripts/migrate.py"]
           env:
             - name: PYTHONUNBUFFERED
