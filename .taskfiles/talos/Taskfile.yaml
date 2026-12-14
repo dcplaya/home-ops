@@ -6,12 +6,25 @@ tasks:
   generate-config:
     desc: Generate Talos configuration
     dir: '{{.TALOS_DIR}}'
-    cmd: talhelper genconfig
+    cmds:
+    - talhelper genconfig
+    - |
+      shopt -s nullglob
+      post_patches=(./patches/post/*.yaml)
+      if [[ "${#post_patches[@]}" -gt 0 ]]; then
+        patch_args=()
+        for p in "${post_patches[@]}"; do
+          patch_args+=(--patch "@${p}")
+        done
+        for cfg in ./clusterconfig/*.yaml; do
+          talosctl machineconfig patch "${cfg}" "${patch_args[@]}" --output "${cfg}"
+        done
+      fi
     preconditions:
     - test -f {{.TALOS_DIR}}/talconfig.yaml
     - test -f {{.ROOT_DIR}}/.sops.yaml
     - test -f {{.SOPS_AGE_KEY_FILE}}
-    - which talhelper
+    - which talhelper talosctl
 
   apply-node:
     desc: Apply Talos config to a node [IP=required]

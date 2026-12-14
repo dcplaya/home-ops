@@ -1,5 +1,6 @@
-machine:
-  network:
-    disableSearchDomain: true
-    nameservers:
-    - 10.200.2.1
+apiVersion: v1alpha1
+kind: ResolverConfig
+nameservers:
+  - address: 10.200.2.1
+searchDomains:
+  disableDefault: true

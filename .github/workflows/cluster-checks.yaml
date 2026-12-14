@@ -129,7 +129,15 @@ jobs:
             echo "ERROR: talhelper generated no machine configs" >&2
             exit 1
           fi
+          post_patches=(talos/patches/post/*.yaml)
+          patch_args=()
+          for p in "${post_patches[@]}"; do
+            patch_args+=(--patch "@${p}")
+          done
           for cfg in "${configs[@]}"; do
+            if [[ "${#patch_args[@]}" -gt 0 ]]; then
+              mise exec "aqua:siderolabs/talos@${talos_version}" -- talosctl machineconfig patch "${cfg}" "${patch_args[@]}" --output "${cfg}"
+            fi
             echo "Validating $(basename "${cfg}") against Talos v${talos_version}..."
             mise exec "aqua:siderolabs/talos@${talos_version}" -- talosctl validate --config "${cfg}" --mode metal --strict
           done
