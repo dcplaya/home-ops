@@ -18,6 +18,12 @@ input_select:
       - "(no changed files)"
 
 input_text:
+  ha_git_branch_override:
+    name: "Git Type Branch Name"
+    icon: mdi:form-textbox
+    max: 120
+    initial: ""
+
   ha_git_new_branch:
     name: "Git New Branch Name"
     icon: mdi:source-branch-plus
@@ -253,10 +259,10 @@ script:
             target:
               entity_id: input_select.ha_git_target_branch
             data:
-              options: "{{ parsed.branches }}"
+              options: "{{ parsed.branches[:40] }}"
           - if:
               - condition: template
-                value_template: "{{ parsed.branch in parsed.branches }}"
+                value_template: "{{ parsed.branch in parsed.branches[:40] }}"
             then:
               - action: input_select.select_option
                 target:
@@ -301,24 +307,74 @@ script:
           git_action: fetch
 
   ha_git_pull:
-    alias: "Git Sync - Pull Selected Branch"
+    alias: "Git Sync - Pull Branch"
+    description: "Pulls the passed or typed branch if provided, otherwise the dropdown target branch."
     icon: mdi:source-pull
     mode: single
+    fields:
+      git_branch:
+        description: "Optional branch name (from ha-git-branch-card or service call)"
+        default: ""
     sequence:
+      - variables:
+          passed_branch: "{{ git_branch | default('') | trim }}"
+          typed_branch: "{{ states('input_text.ha_git_branch_override') | default('') | trim }}"
+          chosen_branch: >-
+            {%- if passed_branch not in ['', 'unknown', 'unavailable'] -%}
+              {{ passed_branch }}
+            {%- elif typed_branch not in ['', 'unknown', 'unavailable'] -%}
+              {{ typed_branch }}
+            {%- else -%}
+              {{ states('input_select.ha_git_target_branch') }}
+            {%- endif -%}
       - action: script.ha_git_run
         data:
           git_action: pull
-          git_branch: "{{ states('input_select.ha_git_target_branch') }}"
+          git_branch: "{{ chosen_branch }}"
+      - if:
+          - condition: template
+            value_template: "{{ passed_branch in ['', 'unknown', 'unavailable'] and typed_branch not in ['', 'unknown', 'unavailable'] and state_attr('sensor.ha_git_status', 'ok') == true }}"
+        then:
+          - action: input_text.set_value
+            target:
+              entity_id: input_text.ha_git_branch_override
+            data:
+              value: ""
 
   ha_git_checkout:
     alias: "Git Sync - Switch Branch"
+    description: "Switches to the passed or typed branch if provided, otherwise the dropdown target branch."
     icon: mdi:source-branch-sync
     mode: single
+    fields:
+      git_branch:
+        description: "Optional branch name (from ha-git-branch-card or service call)"
+        default: ""
     sequence:
+      - variables:
+          passed_branch: "{{ git_branch | default('') | trim }}"
+          typed_branch: "{{ states('input_text.ha_git_branch_override') | default('') | trim }}"
+          chosen_branch: >-
+            {%- if passed_branch not in ['', 'unknown', 'unavailable'] -%}
+              {{ passed_branch }}
+            {%- elif typed_branch not in ['', 'unknown', 'unavailable'] -%}
+              {{ typed_branch }}
+            {%- else -%}
+              {{ states('input_select.ha_git_target_branch') }}
+            {%- endif -%}
       - action: script.ha_git_run
         data:
           git_action: checkout
-          git_branch: "{{ states('input_select.ha_git_target_branch') }}"
+          git_branch: "{{ chosen_branch }}"
+      - if:
+          - condition: template
+            value_template: "{{ passed_branch in ['', 'unknown', 'unavailable'] and typed_branch not in ['', 'unknown', 'unavailable'] and state_attr('sensor.ha_git_status', 'ok') == true }}"
+        then:
+          - action: input_text.set_value
+            target:
+              entity_id: input_text.ha_git_branch_override
+            data:
+              value: ""
 
   ha_git_create_branch:
     alias: "Git Sync - Create & Switch Branch"

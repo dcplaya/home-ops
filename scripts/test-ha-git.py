@@ -306,6 +306,18 @@ class TestHaGitSafety(unittest.TestCase):
             with self.subTest(invalid=invalid):
                 self.assertIsNotNone(ha_git.validate_branch_name(invalid))
 
+    def test_normalize_branch_name(self) -> None:
+        cases = {
+            "  feat/ha-updates  ": "feat/ha-updates",
+            "origin/feat/ha-updates": "feat/ha-updates",
+            "refs/heads/main": "main",
+            "refs/remotes/origin/fix/foo-1": "fix/foo-1",
+            "main": "main",
+        }
+        for raw, expected in cases.items():
+            with self.subTest(raw=raw):
+                self.assertEqual(ha_git.normalize_branch_name(raw), expected)
+
     def test_import_ui_dashboards_reads_head_preserves_envelope_and_rolls_back(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
@@ -388,6 +400,66 @@ class TestHaGitSafety(unittest.TestCase):
                 self.assertEqual(restored, ["dashboard_home"])
                 rolled_env = json.loads(home_storage.read_text(encoding="utf-8"))
                 self.assertEqual(rolled_env["data"]["config"], old_home_cfg)
+
+    def test_refresh_lovelace_resource_versions(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            cfg_dir = Path(tmp) / "config"
+            storage_dir = cfg_dir / ".storage"
+            www_dir = cfg_dir / "www"
+            storage_dir.mkdir(parents=True)
+            www_dir.mkdir(parents=True)
+
+            # Missing lovelace_resources is a safe no-op
+            self.assertEqual(ha_git.refresh_lovelace_resource_versions(cfg_dir), [])
+
+            git_js = www_dir / "ha-git-files-card.js"
+            plex_js = www_dir / "plex-media-card.js"
+            other_js = www_dir / "unmanaged.js"
+            git_js.write_text("console.log('v1');\n", encoding="utf-8")
+            plex_js.write_text("console.log('plex-v1');\n", encoding="utf-8")
+            other_js.write_text("console.log('other');\n", encoding="utf-8")
+
+            res_file = storage_dir / "lovelace_resources"
+            initial_env = {
+                "version": 1,
+                "minor_version": 1,
+                "key": "lovelace_resources",
+                "data": {
+                    "items": [
+                        {"id": "1", "type": "module", "url": "/local/ha-git-files-card.js?v=2&foo=bar"},
+                        {"id": "2", "type": "module", "url": "/local/plex-media-card.js"},
+                        {"id": "3", "type": "module", "url": "/local/unmanaged.js?v=1"},
+                        {"id": "4", "type": "module", "url": "/hacsfiles/bubble-card/bubble-card.js"},
+                    ]
+                },
+            }
+            res_file.write_text(json.dumps(initial_env, indent=2) + "\n", encoding="utf-8")
+
+            updated = ha_git.refresh_lovelace_resource_versions(cfg_dir)
+            self.assertEqual(updated, ["ha-git-files-card.js", "plex-media-card.js"])
+
+            after = json.loads(res_file.read_text(encoding="utf-8"))
+            self.assertEqual(after["version"], 1)
+            self.assertEqual(after["key"], "lovelace_resources")
+            items_by_id = {it["id"]: it["url"] for it in after["data"]["items"]}
+            self.assertRegex(items_by_id["1"], r"^/local/ha-git-files-card\.js\?v=[0-9a-f]{8}&foo=bar$")
+            self.assertRegex(items_by_id["2"], r"^/local/plex-media-card\.js\?v=[0-9a-f]{8}$")
+            # Unmanaged /local/ files and HACS files remain untouched
+            self.assertEqual(items_by_id["3"], "/local/unmanaged.js?v=1")
+            self.assertEqual(items_by_id["4"], "/hacsfiles/bubble-card/bubble-card.js")
+
+            # Idempotent when file contents haven't changed
+            self.assertEqual(ha_git.refresh_lovelace_resource_versions(cfg_dir), [])
+
+            # Bumps only the changed card when its contents change
+            prev_git_url = items_by_id["1"]
+            git_js.write_text("console.log('v2-branch-card');\n", encoding="utf-8")
+            updated2 = ha_git.refresh_lovelace_resource_versions(cfg_dir)
+            self.assertEqual(updated2, ["ha-git-files-card.js"])
+            after2 = json.loads(res_file.read_text(encoding="utf-8"))
+            items_by_id2 = {it["id"]: it["url"] for it in after2["data"]["items"]}
+            self.assertNotEqual(items_by_id2["1"], prev_git_url)
+            self.assertEqual(items_by_id2["2"], items_by_id["2"])
 
 
 class TestPlexMediaUpNext(unittest.TestCase):
