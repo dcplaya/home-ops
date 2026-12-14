@@ -343,8 +343,8 @@ spec:
 
                   [[ -o interactive ]] || return 0
                   [[ -t 0 && -t 1 ]] || return 0
-                  [[ -z "${TMUX:-}" && -z "${NO_TMUX:-}" ]] || return 0
-                  [[ "${TERM:-}" != "dumb" ]] || return 0
+                  [[ -z "$${TMUX:-}" && -z "$${NO_TMUX:-}" ]] || return 0
+                  [[ "$${TERM:-}" != "dumb" ]] || return 0
                   command -v tmux >/dev/null 2>&1 || return 0
 
                   local lockfile="/tmp/theia-tmux-attach.lock"
@@ -370,10 +370,10 @@ spec:
 
                     if [[ -z "$found" ]]; then
                       local n=1
-                      while tmux has-session -t "theia-${n}" 2>/dev/null; do
+                      while tmux has-session -t "theia-$${n}" 2>/dev/null; do
                         (( n++ ))
                       done
-                      found="theia-${n}"
+                      found="theia-$${n}"
                       tmux new-session -d -s "$found" -c "$PWD" >/dev/null 2>&1 || exit 1
                     fi
 
@@ -413,7 +413,7 @@ spec:
                 touch "$BASHRC"
                 grep -qF '/home/coder/.local/bin' "$BASHRC" || echo 'export PATH="/home/coder/.local/bin:$PATH"' >> "$BASHRC"
                 grep -qF 'mise activate bash' "$BASHRC" || echo 'eval "$(/home/coder/.local/bin/mise activate bash)"' >> "$BASHRC"
-                grep -qF '.krew/bin' "$BASHRC" || echo 'export PATH="${KREW_ROOT:-$HOME/.krew}/bin:$PATH"' >> "$BASHRC"
+                grep -qF '.krew/bin' "$BASHRC" || echo 'export PATH="$${KREW_ROOT:-$HOME/.krew}/bin:$PATH"' >> "$BASHRC"
                 grep -qF 'atuin init bash' "$BASHRC" || echo 'if command -v atuin >/dev/null 2>&1; then eval "$(atuin init bash)"; fi' >> "$BASHRC"
                 PROFILE="/home/coder/.profile"
                 touch "$PROFILE"
