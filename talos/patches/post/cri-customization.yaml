@@ -1,0 +1,10 @@
+# Applied via `talosctl machineconfig patch` after `talhelper genconfig`
+# because archived talhelper v3.1.17 predates CRICustomizationConfig (Talos v1.14).
+apiVersion: v1alpha1
+kind: CRICustomizationConfig
+name: 20-customization
+content: |
+  [plugins."io.containerd.cri.v1.images"]
+    discard_unpacked_layers = false
+  [plugins."io.containerd.cri.v1.runtime"]
+    device_ownership_from_security_context = true
