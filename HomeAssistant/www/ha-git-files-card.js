@@ -8,6 +8,9 @@
  *  - Direct "Commit & Push (N)" and "Stage Only" buttons
  *  - Full-screen dimmed Check Config modal popup (auto-triggers when
  *    homeassistant.check_config is called on the Git Sync page, or via button)
+ *  - Also registers `custom:ha-git-branch-card`: searchable/filterable branch
+ *    combobox that accepts both dropdown selection and free-typed branch names
+ *    with integrated Pull Branch & Switch Branch buttons.
  *
  * Install:
  *   1. Copy to /config/www/ha-git-files-card.js
@@ -1214,9 +1217,540 @@ class HaGitFilesCard extends HTMLElement {
 
 customElements.define("ha-git-files-card", HaGitFilesCard);
 
+class HaGitBranchCard extends HTMLElement {
+  constructor() {
+    super();
+    this.attachShadow({ mode: "open" });
+    this._config = {};
+    this._hass = null;
+    this._built = false;
+    this._value = "";
+    this._isOpen = false;
+    this._isFiltering = false;
+    this._activeIndex = -1;
+    this._lastCurrentBranch = "";
+    this._lastSig = "";
+  }
+
+  setConfig(config) {
+    this._config = {
+      entity: "sensor.ha_git_status",
+      activity_entity: "sensor.ha_git_activity",
+      title: "Target Branch",
+      max_height: 220,
+      ...config,
+    };
+    this._ensureBuilt();
+    this._syncUI();
+  }
+
+  getCardSize() {
+    return 3;
+  }
+
+  getGridOptions() {
+    return { columns: 12, min_columns: 6 };
+  }
+
+  set hass(hass) {
+    this._hass = hass;
+    this._ensureBuilt();
+    const { branch, branches, running } = this._getState();
+    // If the repo switched branches (e.g., after pull/checkout/create), clear
+    // the typed selection if it matched the newly active branch.
+    if (branch && branch !== this._lastCurrentBranch) {
+      if (this._normalize(this._value) === branch) {
+        this._value = "";
+        this._isFiltering = false;
+        const inp = this.shadowRoot.getElementById("branchInput");
+        if (inp && this.shadowRoot.activeElement !== inp) {
+          inp.value = "";
+        }
+      }
+      this._lastCurrentBranch = branch;
+    }
+    const sig = `${branch}|${branches.length}|${branches.slice(0, 5).join(",")}|${running}`;
+    if (sig !== this._lastSig) {
+      this._lastSig = sig;
+      this._syncUI();
+    }
+  }
+
+  _getState() {
+    const st = this._hass?.states?.[this._config.entity];
+    const act = this._hass?.states?.[this._config.activity_entity];
+    const attrs = st ? st.attributes || {} : {};
+    const branch = String(attrs.branch || "main");
+    const rawBranches = Array.isArray(attrs.branches) ? attrs.branches : [branch];
+    const branches = rawBranches.map((b) => String(b)).filter(Boolean);
+    const running = Boolean(act && act.attributes && act.attributes.running);
+    return { branch, branches, running };
+  }
+
+  _normalize(name) {
+    let cleaned = String(name || "").trim();
+    for (const prefix of ["refs/remotes/origin/", "refs/heads/", "origin/"]) {
+      if (cleaned.startsWith(prefix)) {
+        cleaned = cleaned.slice(prefix.length);
+        break;
+      }
+    }
+    return cleaned.trim();
+  }
+
+  _getFilteredBranches() {
+    const { branches } = this._getState();
+    const q = this._isFiltering ? this._normalize(this._value).toLowerCase() : "";
+    if (!q) return branches;
+    return branches.filter((b) => b.toLowerCase().includes(q));
+  }
+
+  _ensureBuilt() {
+    if (this._built) return;
+    this._built = true;
+    const maxH = Number(this._config.max_height) || 220;
+    this.shadowRoot.innerHTML = `
+      <style>
+        :host { display: block; }
+        ha-card {
+          padding: 12px 14px;
+          display: flex;
+          flex-direction: column;
+          gap: 10px;
+          box-sizing: border-box;
+        }
+        .header {
+          display: flex;
+          align-items: center;
+          justify-content: space-between;
+          gap: 8px;
+          flex-wrap: wrap;
+        }
+        .title {
+          font-size: 14px;
+          font-weight: 600;
+          color: var(--primary-text-color);
+          display: flex;
+          align-items: center;
+          gap: 6px;
+        }
+        .cur-badge {
+          font-family: var(--code-font-family, monospace);
+          font-size: 11px;
+          font-weight: 600;
+          padding: 2px 8px;
+          border-radius: 999px;
+          background: rgba(3, 169, 244, 0.16);
+          color: var(--info-color, #29b6f6);
+          max-width: 100%;
+          overflow: hidden;
+          text-overflow: ellipsis;
+          white-space: nowrap;
+        }
+        .combo-wrap {
+          display: flex;
+          align-items: center;
+          gap: 4px;
+          border: 1px solid var(--divider-color, rgba(255,255,255,0.18));
+          border-radius: 10px;
+          background: var(--secondary-background-color, rgba(255,255,255,0.04));
+          padding: 2px 4px 2px 10px;
+          transition: border-color 0.15s ease;
+        }
+        .combo-wrap:focus-within {
+          border-color: var(--primary-color, #03a9f4);
+        }
+        .combo-input {
+          flex: 1;
+          min-width: 0;
+          border: none;
+          outline: none;
+          background: transparent;
+          color: var(--primary-text-color);
+          font-size: 13px;
+          font-family: var(--code-font-family, monospace);
+          padding: 8px 4px;
+        }
+        .combo-input::placeholder {
+          font-family: inherit;
+          color: var(--secondary-text-color);
+          opacity: 0.85;
+        }
+        .icon-btn {
+          appearance: none;
+          border: none;
+          background: transparent;
+          color: var(--secondary-text-color);
+          cursor: pointer;
+          width: 32px;
+          height: 32px;
+          border-radius: 8px;
+          display: inline-flex;
+          align-items: center;
+          justify-content: center;
+          font-size: 14px;
+          line-height: 1;
+          padding: 0;
+          flex-shrink: 0;
+        }
+        .icon-btn:hover {
+          background: rgba(127, 127, 127, 0.18);
+          color: var(--primary-text-color);
+        }
+        .icon-btn.hidden { display: none; }
+        .branch-menu {
+          display: none;
+          flex-direction: column;
+          max-height: ${maxH}px;
+          overflow-y: auto;
+          -webkit-overflow-scrolling: touch;
+          border: 1px solid var(--divider-color, rgba(255,255,255,0.14));
+          border-radius: 10px;
+          background: var(--card-background-color, #1c1c1c);
+          padding: 4px;
+          gap: 2px;
+        }
+        .branch-menu.open { display: flex; }
+        .branch-meta {
+          font-size: 11px;
+          color: var(--secondary-text-color);
+          padding: 4px 8px;
+          border-bottom: 1px solid var(--divider-color, rgba(255,255,255,0.08));
+          margin-bottom: 2px;
+        }
+        .branch-item {
+          display: flex;
+          align-items: center;
+          justify-content: space-between;
+          gap: 8px;
+          padding: 8px 10px;
+          border-radius: 8px;
+          cursor: pointer;
+          font-family: var(--code-font-family, monospace);
+          font-size: 12.5px;
+          color: var(--primary-text-color);
+          border: none;
+          background: transparent;
+          text-align: left;
+          width: 100%;
+          box-sizing: border-box;
+        }
+        .branch-item:hover,
+        .branch-item.active {
+          background: rgba(3, 169, 244, 0.16);
+        }
+        .branch-item.typed-item {
+          color: var(--primary-color, #29b6f6);
+          border-top: 1px dashed var(--divider-color, rgba(255,255,255,0.14));
+          margin-top: 2px;
+          padding-top: 9px;
+        }
+        .branch-name {
+          overflow: hidden;
+          text-overflow: ellipsis;
+          white-space: nowrap;
+        }
+        .tag {
+          font-family: inherit;
+          font-size: 10px;
+          font-weight: 700;
+          padding: 2px 6px;
+          border-radius: 999px;
+          background: rgba(76, 175, 80, 0.2);
+          color: #66bb6a;
+          flex-shrink: 0;
+        }
+        .empty-msg {
+          font-size: 12px;
+          color: var(--secondary-text-color);
+          padding: 8px 10px;
+        }
+        .actions {
+          display: grid;
+          grid-template-columns: 1fr 1fr;
+          gap: 8px;
+        }
+        .act-btn {
+          appearance: none;
+          border: none;
+          border-radius: 10px;
+          padding: 10px 12px;
+          font-size: 13px;
+          font-weight: 600;
+          cursor: pointer;
+          color: #fff;
+          width: 100%;
+          transition: opacity 0.15s ease;
+        }
+        .act-btn:hover:not(:disabled) { opacity: 0.9; }
+        .act-btn:disabled { opacity: 0.45; cursor: not-allowed; }
+        .btn-pull { background: var(--success-color, #43a047); }
+        .btn-switch { background: var(--info-color, #039be5); }
+      </style>
+      <ha-card>
+        <div class="header">
+          <div class="title" id="cardTitle"></div>
+          <span class="cur-badge" id="curBadge"></span>
+        </div>
+        <div class="combo-wrap">
+          <input
+            class="combo-input"
+            id="branchInput"
+            type="text"
+            autocomplete="off"
+            autocorrect="off"
+            autocapitalize="off"
+            spellcheck="false"
+            aria-label="Filter or type branch name"
+          />
+          <button type="button" class="icon-btn hidden" id="btnClear" title="Clear">&#10005;</button>
+          <button type="button" class="icon-btn" id="btnToggle" title="Show branches">&#9662;</button>
+        </div>
+        <div class="branch-menu" id="branchMenu" role="listbox"></div>
+        <div class="actions">
+          <button type="button" class="act-btn btn-pull" id="btnPull">Pull Branch</button>
+          <button type="button" class="act-btn btn-switch" id="btnSwitch">Switch Branch</button>
+        </div>
+      </ha-card>
+    `;
+
+    const input = this.shadowRoot.getElementById("branchInput");
+    const btnClear = this.shadowRoot.getElementById("btnClear");
+    const btnToggle = this.shadowRoot.getElementById("btnToggle");
+    const menu = this.shadowRoot.getElementById("branchMenu");
+    const btnPull = this.shadowRoot.getElementById("btnPull");
+    const btnSwitch = this.shadowRoot.getElementById("btnSwitch");
+
+    input.addEventListener("focus", () => {
+      this._isOpen = true;
+      this._activeIndex = -1;
+      this._renderMenu();
+    });
+
+    input.addEventListener("input", (e) => {
+      this._value = e.target.value;
+      this._isOpen = true;
+      this._isFiltering = this._value.trim().length > 0;
+      this._activeIndex = -1;
+      this._syncButtonsAndClear();
+      this._renderMenu();
+    });
+
+    input.addEventListener("keydown", (e) => {
+      const items = Array.from(menu.querySelectorAll(".branch-item"));
+      if (e.key === "ArrowDown") {
+        e.preventDefault();
+        if (!this._isOpen) {
+          this._isOpen = true;
+          this._renderMenu();
+          return;
+        }
+        if (items.length > 0) {
+          this._activeIndex = (this._activeIndex + 1) % items.length;
+          this._highlightActiveItem();
+        }
+      } else if (e.key === "ArrowUp") {
+        e.preventDefault();
+        if (items.length > 0) {
+          this._activeIndex = this._activeIndex <= 0 ? items.length - 1 : this._activeIndex - 1;
+          this._highlightActiveItem();
+        }
+      } else if (e.key === "Enter") {
+        if (this._isOpen && this._activeIndex >= 0 && items[this._activeIndex]) {
+          e.preventDefault();
+          this._selectBranch(items[this._activeIndex].dataset.branch || "");
+        } else if (this._isOpen) {
+          e.preventDefault();
+          this._isOpen = false;
+          this._isFiltering = false;
+          this._renderMenu();
+        }
+      } else if (e.key === "Escape") {
+        this._isOpen = false;
+        this._activeIndex = -1;
+        this._renderMenu();
+      }
+    });
+
+    input.addEventListener("blur", () => {
+      setTimeout(() => {
+        if (!this.shadowRoot.activeElement || !menu.contains(this.shadowRoot.activeElement)) {
+          this._isOpen = false;
+          this._activeIndex = -1;
+          this._renderMenu();
+        }
+      }, 150);
+    });
+
+    btnClear.addEventListener("mousedown", (e) => e.preventDefault());
+    btnClear.addEventListener("click", () => {
+      this._value = "";
+      this._isFiltering = false;
+      this._isOpen = true;
+      this._activeIndex = -1;
+      input.value = "";
+      input.focus();
+      this._syncButtonsAndClear();
+      this._renderMenu();
+    });
+
+    btnToggle.addEventListener("mousedown", (e) => e.preventDefault());
+    btnToggle.addEventListener("click", () => {
+      this._isOpen = !this._isOpen;
+      if (this._isOpen) {
+        this._isFiltering = false;
+        this._activeIndex = -1;
+      }
+      this._renderMenu();
+    });
+
+    menu.addEventListener("mousedown", (e) => {
+      // Keep input from blurring before click fires on mobile/desktop
+      e.preventDefault();
+    });
+
+    menu.addEventListener("click", (e) => {
+      const btn = e.target.closest(".branch-item");
+      if (!btn) return;
+      this._selectBranch(btn.dataset.branch || "");
+    });
+
+    btnPull.addEventListener("click", () => this._runBranchAction("ha_git_pull"));
+    btnSwitch.addEventListener("click", () => this._runBranchAction("ha_git_checkout"));
+  }
+
+  _selectBranch(branchName) {
+    const cleaned = this._normalize(branchName);
+    const input = this.shadowRoot.getElementById("branchInput");
+    this._value = cleaned;
+    this._isFiltering = false;
+    this._isOpen = false;
+    this._activeIndex = -1;
+    if (input) input.value = cleaned;
+    this._syncButtonsAndClear();
+    this._renderMenu();
+  }
+
+  _runBranchAction(scriptName) {
+    if (!this._hass) return;
+    const { branch, running } = this._getState();
+    if (running) return;
+    const target = this._normalize(this._value) || branch;
+    if (!target || target === "unknown") return;
+    this._isOpen = false;
+    this._renderMenu();
+    this._hass.callService("script", scriptName, { git_branch: target });
+  }
+
+  _syncUI() {
+    if (!this._built) return;
+    const { branch } = this._getState();
+    const titleEl = this.shadowRoot.getElementById("cardTitle");
+    const badgeEl = this.shadowRoot.getElementById("curBadge");
+    const input = this.shadowRoot.getElementById("branchInput");
+    if (titleEl) titleEl.textContent = this._config.title || "Target Branch";
+    if (badgeEl) badgeEl.textContent = `current: ${branch}`;
+    if (input) {
+      input.placeholder = `Filter or type branch (default: ${branch})...`;
+    }
+    this._syncButtonsAndClear();
+    this._renderMenu();
+  }
+
+  _syncButtonsAndClear() {
+    const { branch, running } = this._getState();
+    const btnClear = this.shadowRoot.getElementById("btnClear");
+    const btnPull = this.shadowRoot.getElementById("btnPull");
+    const btnSwitch = this.shadowRoot.getElementById("btnSwitch");
+    const target = this._normalize(this._value) || branch;
+    const disabled = running || !target || target === "unknown";
+    if (btnClear) btnClear.classList.toggle("hidden", !this._value);
+    if (btnPull) {
+      btnPull.disabled = disabled;
+      btnPull.textContent = running ? "Running..." : "Pull Branch";
+    }
+    if (btnSwitch) {
+      btnSwitch.disabled = disabled;
+      btnSwitch.textContent = running ? "Running..." : "Switch Branch";
+    }
+  }
+
+  _renderMenu() {
+    const menu = this.shadowRoot.getElementById("branchMenu");
+    const btnToggle = this.shadowRoot.getElementById("btnToggle");
+    if (!menu) return;
+    menu.classList.toggle("open", this._isOpen);
+    if (btnToggle) btnToggle.innerHTML = this._isOpen ? "&#9652;" : "&#9662;";
+    if (!this._isOpen) return;
+
+    const { branch, branches } = this._getState();
+    const filtered = this._getFilteredBranches();
+    const typed = this._normalize(this._value);
+    const hasExact = typed ? branches.some((b) => b === typed) : true;
+
+    let html = `<div class="branch-meta">${
+      this._isFiltering
+        ? `Showing ${filtered.length} of ${branches.length} branches`
+        : `${branches.length} known branch${branches.length === 1 ? "" : "es"} — type to filter`
+    }</div>`;
+
+    if (filtered.length === 0 && !typed) {
+      html += `<div class="empty-msg">No branches loaded yet. Tap Fetch &amp; Refresh.</div>`;
+    } else {
+      for (const b of filtered) {
+        const isCurrent = b === branch;
+        html += `
+          <button type="button" class="branch-item" data-branch="${this._escape(b)}" role="option">
+            <span class="branch-name">${this._escape(b)}</span>
+            ${isCurrent ? `<span class="tag">current</span>` : ""}
+          </button>
+        `;
+      }
+    }
+
+    if (typed && !hasExact) {
+      html += `
+        <button type="button" class="branch-item typed-item" data-branch="${this._escape(typed)}" role="option">
+          <span class="branch-name">Use typed: ${this._escape(typed)}</span>
+          <span class="tag">custom</span>
+        </button>
+      `;
+    }
+
+    menu.innerHTML = html;
+    this._highlightActiveItem();
+  }
+
+  _highlightActiveItem() {
+    const menu = this.shadowRoot.getElementById("branchMenu");
+    if (!menu) return;
+    const items = menu.querySelectorAll(".branch-item");
+    items.forEach((el, idx) => {
+      const active = idx === this._activeIndex;
+      el.classList.toggle("active", active);
+      if (active) el.scrollIntoView({ block: "nearest" });
+    });
+  }
+
+  _escape(str) {
+    return String(str ?? "")
+      .replace(/&/g, "&amp;")
+      .replace(/</g, "&lt;")
+      .replace(/>/g, "&gt;")
+      .replace(/"/g, "&quot;");
+  }
+}
+
+customElements.define("ha-git-branch-card", HaGitBranchCard);
+
 window.customCards = window.customCards || [];
 window.customCards.push({
   type: "ha-git-files-card",
   name: "HA Git Files Checkbox Card",
   description: "Multi-select checkbox file picker with Select All, folders, and Commit & Push.",
+});
+window.customCards.push({
+  type: "ha-git-branch-card",
+  name: "HA Git Branch Picker Card",
+  description: "Searchable and typeable Git branch combobox with Pull and Switch actions.",
 });

@@ -249,61 +249,14 @@
               "type": "heading"
             },
             {
-              "entities": [
-                {
-                  "entity": "input_select.ha_git_target_branch",
-                  "name": "Target Branch (Dropdown)"
-                },
-                {
-                  "entity": "input_text.ha_git_branch_override",
-                  "name": "Or Type Branch Name"
-                }
-              ],
+              "activity_entity": "sensor.ha_git_activity",
+              "entity": "sensor.ha_git_status",
               "grid_options": {
                 "columns": 12
               },
-              "show_header_toggle": false,
-              "type": "entities"
-            },
-            {
-              "color": "green",
-              "entity": "script.ha_git_pull",
-              "grid_options": {
-                "columns": 6,
-                "rows": 1
-              },
-              "hide_state": true,
-              "icon": "mdi:source-pull",
-              "icon_tap_action": {
-                "action": "perform-action",
-                "perform_action": "script.ha_git_pull"
-              },
-              "name": "Pull Branch",
-              "tap_action": {
-                "action": "perform-action",
-                "perform_action": "script.ha_git_pull"
-              },
-              "type": "tile"
-            },
-            {
-              "color": "blue",
-              "entity": "script.ha_git_checkout",
-              "grid_options": {
-                "columns": 6,
-                "rows": 1
-              },
-              "hide_state": true,
-              "icon": "mdi:source-branch-sync",
-              "icon_tap_action": {
-                "action": "perform-action",
-                "perform_action": "script.ha_git_checkout"
-              },
-              "name": "Switch Branch",
-              "tap_action": {
-                "action": "perform-action",
-                "perform_action": "script.ha_git_checkout"
-              },
-              "type": "tile"
+              "max_height": 220,
+              "title": "Target Branch",
+              "type": "custom:ha-git-branch-card"
             },
             {
               "color": "amber",

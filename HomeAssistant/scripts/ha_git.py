@@ -524,7 +524,7 @@ def get_status_snapshot(action: str, ok: bool, last_output: str) -> Dict:
         "ok": ok,
         "status": status,
         "branch": branch,
-        "branches": branches[:40],
+        "branches": branches[:150],
         "ahead": ahead,
         "behind": behind,
         "changed_count": len(changed_files),
