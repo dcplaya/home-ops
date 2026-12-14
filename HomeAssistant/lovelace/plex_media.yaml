@@ -1,0 +1,16 @@
+title: Media
+views:
+  - title: Plex Media
+    path: plex
+    icon: mdi:movie-open-play
+    panel: true
+    cards:
+      - type: custom:plex-media-card
+        title: Plex Media Hub
+        hub_entity: sensor.plex_media_hub
+        media_mode_entity: input_boolean.living_room_media_mode
+        preset_entity: input_select.living_room_media_preset
+        brightness_entity: input_number.living_room_media_brightness
+        fan_light_entity: light.living_room_fan_light_light
+        ceiling_light_entity: light.grouplivingroomcanlights
+        other_lights_sensor: sensor.other_indoor_lights_on

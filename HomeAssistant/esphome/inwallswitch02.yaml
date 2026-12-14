@@ -1,0 +1,15 @@
+substitutions:
+  device_name: inwallswitch02
+  friendly_name: "KitchenSinkSwitch"
+  device_description: "Martin Jerry MJ-S01 Single-Pole Switch"
+  wifi_ssid: !secret wifissid
+  wifi_password: !secret wifipass
+  wifi_domain: !secret domain
+  api_encryption_key: !secret api_encryption_key
+
+packages:
+  mj_s01:
+    url: https://github.com/dcplaya/home-ops
+    ref: main
+    files: [ESPHomeConfigs/martin_jerry_s01.yaml]
+    refresh: 1d

@@ -1,0 +1,25 @@
+substitutions:
+  # Device Identity
+  device_name: "inwalldimmerswitch10"
+  friendly_name: "Living Room Can Lights "
+  device_description: "Martin Jerry MJ-SD01"
+  
+  # Networking & Security
+  wifi_ssid: !secret wifissid
+  wifi_password: !secret wifipass
+  wifi_domain: !secret domain
+  api_encryption_key: !secret api_encryption_key
+  ota_password: !secret devicepass
+  
+  # Hardware Tuning
+  pwm_min_power: "0.05"
+  no_delay: "0s"
+  gamma_correct: "2.8"
+
+packages:
+  mj_sd01_core:
+    # Pulls directly from the main branch of your home-ops repository
+    url: https://github.com/dcplaya/home-ops
+    file: ESPHomeConfigs/martin_jerry_sd01.yaml
+    ref: main 
+    refresh: 1d

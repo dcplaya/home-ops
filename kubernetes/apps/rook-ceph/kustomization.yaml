@@ -8,3 +8,5 @@ components:
 - ../../components/sops
 resources:
 - ./rook-ceph/ks.yaml
+- ./ceph-csi-drivers/ks.yaml
+- ./cephfs-isa-migration/ks.yaml

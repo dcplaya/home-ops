@@ -11,3 +11,12 @@ spec:
   values:
     serviceMonitor:
       create: true
+    web:
+      config:
+        baseURL: https://flux.${SECRET_DOMAIN}
+        authentication:
+          type: Anonymous
+          anonymous:
+            username: flux
+            groups:
+              - flux-admin

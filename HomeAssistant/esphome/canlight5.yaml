@@ -1,0 +1,28 @@
+substitutions:
+  device_name: "canlight5"
+  friendly_name: "GarageCanLight05"
+  device_description: "RGBWW Globe Can Lights"
+  
+  # Your local secrets stay completely safe on your machine, 
+  # they are never sent to GitHub.
+  wifi_ssid: !secret wifissid
+  wifi_password: !secret wifipass
+  wifi_domain: !secret domain
+  api_encryption_key: !secret api_encryption_key
+  ota_password: !secret devicepass
+
+esphome:
+  name: ${device_name}
+  comment: ${device_description} (${friendly_name})
+  project:
+    name: "dcplaya.globe_can_lights"
+    version: "0.1.0"    
+
+# This pulls the configuration from your GitHub repo
+packages:
+  globe_base:
+    url: https://github.com/dcplaya/home-ops
+    file: ESPHomeConfigs/globe_lights.yaml
+    ref: main 
+    refresh: 0d # Forces ESPHome to pull the latest GitHub code on every compile
+

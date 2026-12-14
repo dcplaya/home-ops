@@ -1,0 +1,492 @@
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: cephfs-isa-migration-script
+data:
+  migrate.py: |
+    #!/usr/bin/env python3
+    """
+    In-place CephFS data-pool migration script.
+
+    Phase 1: Updates ceph.dir.layout.pool on mount roots and any subdirectories
+             carrying an explicit old-pool layout so new writes land on TARGET_POOL.
+    Phase 2: Walks configured paths, skips files already on TARGET_POOL (resumable),
+             copies old-pool files to a temp file in the same directory (preserving
+             sparse holes, uid/gid, mode, timestamps, and hardlinks), verifies the
+             copy landed on TARGET_POOL with matching size, and atomically swaps it
+             into place with os.replace().
+    """
+
+    import concurrent.futures
+    import errno
+    import hashlib
+    import os
+    import signal
+    import stat
+    import sys
+    import threading
+    import time
+    from typing import Dict, Optional, Set
+
+    MOUNT_ROOT = os.environ.get("MOUNT_ROOT", "/mnt/cephfs").rstrip("/")
+    TARGET_POOL = os.environ["TARGET_POOL"]
+    PATHS = [
+        p.strip()
+        for p in os.environ.get(
+            "PATHS",
+            "/volumes/backups,/volumes/security,/volumes/downloads,/volumes/media",
+        ).split(",")
+        if p.strip()
+    ]
+    MIN_AGE_MINUTES = float(os.environ.get("MIN_AGE_MINUTES", "10"))
+    MAX_MBPS = float(os.environ.get("MAX_MBPS", "150"))
+    WORKERS = max(1, int(os.environ.get("WORKERS", "2")))
+    DRY_RUN = os.environ.get("DRY_RUN", "false").lower() in ("1", "true", "yes")
+    LOG_INTERVAL_SEC = float(os.environ.get("LOG_INTERVAL_SEC", "60"))
+
+    CHUNK_SIZE = 4 * 1024 * 1024  # 4 MiB (matches default CephFS object size)
+    ZERO_CHUNK = b"\x00" * CHUNK_SIZE
+    TMP_PREFIX = ".ceph-isa-migrate."
+    PROBE_NAME = ".ceph-isa-migrate-probe"
+
+    stop_event = threading.Event()
+    active_temps_lock = threading.Lock()
+    active_temps: Set[str] = set()
+
+    stats_lock = threading.Lock()
+    stats: Dict[str, object] = {
+        "dirs_updated": 0,
+        "scanned": 0,
+        "already_target": 0,
+        "migrated": 0,
+        "bytes_migrated": 0,
+        "hardlinks_relinked": 0,
+        "skipped_recent": 0,
+        "skipped_modified": 0,
+        "stale_temps_removed": 0,
+        "errors": 0,
+        "current_path": "",
+    }
+
+    # Map old inode -> migrated file path (so nlink > 1 files stay hardlinked)
+    inode_map_lock = threading.Lock()
+    migrated_inodes: Dict[int, str] = {}
+    inode_locks: Dict[int, threading.Lock] = {}
+
+
+    class RateLimiter:
+        def __init__(self, max_mbps: float) -> None:
+            self.rate = max_mbps * 1024 * 1024 if max_mbps > 0 else 0.0
+            self.lock = threading.Lock()
+            self.next_time = time.monotonic()
+
+        def consume(self, nbytes: int) -> None:
+            if self.rate <= 0 or nbytes <= 0:
+                return
+            sleep_for = 0.0
+            with self.lock:
+                now = time.monotonic()
+                if self.next_time < now:
+                    self.next_time = now
+                self.next_time += nbytes / self.rate
+                sleep_for = self.next_time - now
+            if sleep_for > 0:
+                stop_event.wait(sleep_for)
+
+
+    limiter = RateLimiter(MAX_MBPS)
+
+
+    def log(msg: str) -> None:
+        ts = time.strftime("%Y-%m-%d %H:%M:%S UTC", time.gmtime())
+        print(f"[{ts}] {msg}", flush=True)
+
+
+    def handle_signal(signum: int, _frame: object) -> None:
+        log(f"Received signal {signum}; stopping workers and cleaning up in-flight temp files...")
+        stop_event.set()
+
+
+    signal.signal(signal.SIGTERM, handle_signal)
+    signal.signal(signal.SIGINT, handle_signal)
+
+
+    def get_xattr_str(path: str, attr: str) -> Optional[str]:
+        try:
+            return os.getxattr(path, attr, follow_symlinks=False).decode("utf-8")
+        except OSError as exc:
+            if exc.errno in (errno.ENODATA, errno.ENOENT, errno.EOPNOTSUPP):
+                return None
+            raise
+
+
+    def get_inode_lock(ino: int) -> threading.Lock:
+        with inode_map_lock:
+            lock = inode_locks.get(ino)
+            if lock is None:
+                lock = threading.Lock()
+                inode_locks[ino] = lock
+            return lock
+
+
+    def verify_target_pool() -> None:
+        volumes_dir = os.path.join(MOUNT_ROOT, "volumes")
+        if not os.path.isdir(volumes_dir):
+            raise RuntimeError(f"Expected CephFS volumes directory not found at {volumes_dir}")
+
+        if not DRY_RUN:
+            for root_dir in (MOUNT_ROOT, volumes_dir):
+                try:
+                    os.setxattr(root_dir, "ceph.dir.layout.pool", TARGET_POOL.encode("utf-8"))
+                    log(f"Set ceph.dir.layout.pool={TARGET_POOL} on {root_dir}")
+                except OSError as exc:
+                    log(f"Warning: could not set layout on {root_dir}: {exc}")
+
+            probe = os.path.join(volumes_dir, f"{PROBE_NAME}.{os.getpid()}")
+            try:
+                # Two synced writes immediately catch OSD -EINVAL rejections (e.g., localize_reads)
+                # before touching any real data.
+                payload = os.urandom(64 * 1024)
+                with open(probe, "wb") as fh:
+                    for _ in range(2):
+                        fh.write(payload)
+                        fh.flush()
+                        os.fsync(fh.fileno())
+                pool = get_xattr_str(probe, "ceph.file.layout.pool")
+                if pool != TARGET_POOL:
+                    raise RuntimeError(
+                        f"Probe file landed on pool '{pool}' instead of '{TARGET_POOL}'. Aborting."
+                    )
+                with open(probe, "rb") as fh:
+                    readback = fh.read()
+                if readback != payload + payload:
+                    raise RuntimeError("Probe file readback mismatch. Aborting.")
+                log(f"Verified 128 KiB synced probe in {volumes_dir} landed on pool '{pool}'.")
+            finally:
+                try:
+                    os.unlink(probe)
+                except FileNotFoundError:
+                    pass
+        else:
+            log(f"DRY_RUN enabled: skipping layout probe write for target pool '{TARGET_POOL}'.")
+
+
+    def ensure_dir_layout(dirpath: str, force: bool = False) -> None:
+        current = get_xattr_str(dirpath, "ceph.dir.layout.pool")
+        if force and current != TARGET_POOL:
+            if DRY_RUN:
+                log(f"[DRY_RUN] Would set layout on {dirpath}: {current} -> {TARGET_POOL}")
+            else:
+                os.setxattr(dirpath, "ceph.dir.layout.pool", TARGET_POOL.encode("utf-8"))
+            with stats_lock:
+                stats["dirs_updated"] = int(stats["dirs_updated"]) + 1
+        elif current is not None and current != TARGET_POOL:
+            if DRY_RUN:
+                log(f"[DRY_RUN] Would update explicit dir layout on {dirpath}: {current} -> {TARGET_POOL}")
+            else:
+                os.setxattr(dirpath, "ceph.dir.layout.pool", TARGET_POOL.encode("utf-8"))
+            with stats_lock:
+                stats["dirs_updated"] = int(stats["dirs_updated"]) + 1
+
+
+    def make_temp_path(dirpath: str, filename: str) -> str:
+        digest = hashlib.sha1(os.fsencode(filename)).hexdigest()[:12]
+        tid = threading.get_ident() & 0xFFFF
+        return os.path.join(dirpath, f"{TMP_PREFIX}{os.getpid()}.{tid}.{digest}")
+
+
+    def cleanup_temp(tmp_path: str) -> None:
+        try:
+            os.unlink(tmp_path)
+        except FileNotFoundError:
+            pass
+        except OSError as exc:
+            log(f"Warning: failed to remove temp file {tmp_path}: {exc}")
+        finally:
+            with active_temps_lock:
+                active_temps.discard(tmp_path)
+
+
+    def copy_sparse_throttled(src_path: str, tmp_path: str, expected_size: int) -> None:
+        fd = os.open(tmp_path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+        with active_temps_lock:
+            active_temps.add(tmp_path)
+        written_sparse_tail = False
+        total = 0
+        with os.fdopen(fd, "wb") as dst, open(src_path, "rb") as src:
+            while True:
+                if stop_event.is_set():
+                    raise InterruptedError("Migration stopped by signal")
+                chunk = src.read(CHUNK_SIZE)
+                if not chunk:
+                    break
+                n = len(chunk)
+                if (n == CHUNK_SIZE and chunk == ZERO_CHUNK) or (
+                    n < CHUNK_SIZE and chunk == b"\x00" * n
+                ):
+                    dst.seek(n, os.SEEK_CUR)
+                    written_sparse_tail = True
+                else:
+                    dst.write(chunk)
+                    written_sparse_tail = False
+                total += n
+                limiter.consume(n)
+            if written_sparse_tail or total != expected_size:
+                dst.truncate(total)
+            dst.flush()
+            os.fsync(dst.fileno())
+
+
+    def migrate_file(path: str) -> None:
+        if stop_event.is_set():
+            return
+
+        dirpath, filename = os.path.split(path)
+
+        # Clean up stale temp files left behind by a previously killed pod
+        if filename.startswith(TMP_PREFIX):
+            try:
+                st = os.lstat(path)
+                if not filename.startswith(f"{TMP_PREFIX}{os.getpid()}.") and (
+                    time.time() - st.st_mtime > 300
+                ):
+                    if not DRY_RUN:
+                        os.unlink(path)
+                    with stats_lock:
+                        stats["stale_temps_removed"] = int(stats["stale_temps_removed"]) + 1
+                    log(f"Removed stale temp file: {path}")
+            except FileNotFoundError:
+                pass
+            return
+
+        with stats_lock:
+            stats["scanned"] = int(stats["scanned"]) + 1
+            stats["current_path"] = path
+
+        try:
+            st_before = os.lstat(path)
+        except FileNotFoundError:
+            return
+
+        if not stat.S_ISREG(st_before.st_mode):
+            return
+
+        pool = get_xattr_str(path, "ceph.file.layout.pool")
+        if pool is None or pool == TARGET_POOL:
+            with stats_lock:
+                stats["already_target"] = int(stats["already_target"]) + 1
+            return
+
+        # Skip recently modified files to avoid racing active writers
+        if MIN_AGE_MINUTES > 0 and (time.time() - st_before.st_mtime) < (MIN_AGE_MINUTES * 60.0):
+            with stats_lock:
+                stats["skipped_recent"] = int(stats["skipped_recent"]) + 1
+            return
+
+        if DRY_RUN:
+            with stats_lock:
+                stats["migrated"] = int(stats["migrated"]) + 1
+                stats["bytes_migrated"] = int(stats["bytes_migrated"]) + st_before.st_size
+            return
+
+        # Serialize hardlinked siblings so we migrate the inode once and relink siblings
+        ino_lock: Optional[threading.Lock] = None
+        if st_before.st_nlink > 1:
+            ino_lock = get_inode_lock(st_before.st_ino)
+            ino_lock.acquire()
+
+        tmp_path = make_temp_path(dirpath, filename)
+        try:
+            # Check if a hardlink sibling already migrated this inode
+            if st_before.st_nlink > 1:
+                with inode_map_lock:
+                    existing_target = migrated_inodes.get(st_before.st_ino)
+                if existing_target and os.path.exists(existing_target):
+                    if get_xattr_str(existing_target, "ceph.file.layout.pool") == TARGET_POOL:
+                        os.link(existing_target, tmp_path)
+                        with active_temps_lock:
+                            active_temps.add(tmp_path)
+                        st_after = os.lstat(path)
+                        if (
+                            st_after.st_ino != st_before.st_ino
+                            or st_after.st_size != st_before.st_size
+                            or st_after.st_mtime_ns != st_before.st_mtime_ns
+                        ):
+                            cleanup_temp(tmp_path)
+                            with stats_lock:
+                                stats["skipped_modified"] = int(stats["skipped_modified"]) + 1
+                            return
+                        os.replace(tmp_path, path)
+                        with active_temps_lock:
+                            active_temps.discard(tmp_path)
+                        with stats_lock:
+                            stats["hardlinks_relinked"] = int(stats["hardlinks_relinked"]) + 1
+                        return
+
+            copy_sparse_throttled(path, tmp_path, st_before.st_size)
+
+            tmp_pool = get_xattr_str(tmp_path, "ceph.file.layout.pool")
+            if tmp_pool != TARGET_POOL:
+                raise RuntimeError(
+                    f"Temp file {tmp_path} landed on '{tmp_pool}' instead of '{TARGET_POOL}'"
+                )
+
+            st_tmp = os.lstat(tmp_path)
+            if st_tmp.st_size != st_before.st_size:
+                raise RuntimeError(
+                    f"Size mismatch for {path}: expected {st_before.st_size}, got {st_tmp.st_size}"
+                )
+
+            os.chown(tmp_path, st_before.st_uid, st_before.st_gid)
+            os.chmod(tmp_path, stat.S_IMODE(st_before.st_mode))
+            os.utime(tmp_path, ns=(st_before.st_atime_ns, st_before.st_mtime_ns))
+
+            # Verify source was not modified or replaced while copying
+            st_after = os.lstat(path)
+            if (
+                st_after.st_ino != st_before.st_ino
+                or st_after.st_size != st_before.st_size
+                or st_after.st_mtime_ns != st_before.st_mtime_ns
+            ):
+                cleanup_temp(tmp_path)
+                with stats_lock:
+                    stats["skipped_modified"] = int(stats["skipped_modified"]) + 1
+                log(f"Skipped file modified during copy: {path}")
+                return
+
+            os.replace(tmp_path, path)
+            with active_temps_lock:
+                active_temps.discard(tmp_path)
+
+            if st_before.st_nlink > 1:
+                with inode_map_lock:
+                    migrated_inodes[st_before.st_ino] = path
+
+            with stats_lock:
+                stats["migrated"] = int(stats["migrated"]) + 1
+                stats["bytes_migrated"] = int(stats["bytes_migrated"]) + st_before.st_size
+        except InterruptedError:
+            cleanup_temp(tmp_path)
+        except FileNotFoundError:
+            cleanup_temp(tmp_path)
+        except Exception as exc:
+            cleanup_temp(tmp_path)
+            with stats_lock:
+                stats["errors"] = int(stats["errors"]) + 1
+            log(f"ERROR migrating {path}: {exc}")
+        finally:
+            if ino_lock is not None:
+                ino_lock.release()
+
+
+    def progress_reporter(start_time: float, done_event: threading.Event) -> None:
+        last_bytes = 0
+        last_ts = start_time
+        while not done_event.wait(LOG_INTERVAL_SEC):
+            now = time.monotonic()
+            with stats_lock:
+                snap = dict(stats)
+            cur_bytes = int(snap["bytes_migrated"])
+            dt = max(now - last_ts, 0.001)
+            mbps = (cur_bytes - last_bytes) / (1024 * 1024) / dt
+            last_bytes = cur_bytes
+            last_ts = now
+            gib = cur_bytes / (1024 ** 3)
+            log(
+                f"Progress: migrated={snap['migrated']} ({gib:.2f} GiB @ {mbps:.1f} MiB/s), "
+                f"already_target={snap['already_target']}, hardlinks={snap['hardlinks_relinked']}, "
+                f"skipped_recent={snap['skipped_recent']}, skipped_mod={snap['skipped_modified']}, "
+                f"errors={snap['errors']}, current={snap['current_path']}"
+            )
+
+
+    def main() -> int:
+        start_time = time.monotonic()
+        log(
+            f"Starting CephFS in-place migration: target={TARGET_POOL}, "
+            f"paths={PATHS}, workers={WORKERS}, max_mbps={MAX_MBPS}, "
+            f"min_age_min={MIN_AGE_MINUTES}, dry_run={DRY_RUN}"
+        )
+
+        verify_target_pool()
+
+        resolved_roots = []
+        for rel in PATHS:
+            full = os.path.join(MOUNT_ROOT, rel.lstrip("/"))
+            if os.path.isdir(full):
+                resolved_roots.append(full)
+            else:
+                log(f"Warning: configured path does not exist, skipping: {full}")
+
+        # Phase 1: Update directory layouts first so all new app writes land on TARGET_POOL
+        log("Phase 1: Updating directory layouts...")
+        for root in resolved_roots:
+            if stop_event.is_set():
+                break
+            ensure_dir_layout(root, force=True)
+            for dirpath, _dirnames, _filenames in os.walk(root, followlinks=False):
+                if stop_event.is_set():
+                    break
+                if dirpath != root:
+                    ensure_dir_layout(dirpath, force=False)
+        log(f"Phase 1 complete: updated {stats['dirs_updated']} directory layout(s).")
+
+        # Phase 2: Migrate files in place
+        log("Phase 2: Migrating files from legacy pools to target pool...")
+        done_event = threading.Event()
+        reporter = threading.Thread(
+            target=progress_reporter, args=(start_time, done_event), daemon=True
+        )
+        reporter.start()
+
+        try:
+            with concurrent.futures.ThreadPoolExecutor(max_workers=WORKERS) as pool:
+                pending = set()
+                max_queued = WORKERS * 16
+                for root in resolved_roots:
+                    if stop_event.is_set():
+                        break
+                    log(f"Scanning {root}...")
+                    for dirpath, _dirnames, filenames in os.walk(root, followlinks=False):
+                        if stop_event.is_set():
+                            break
+                        for name in filenames:
+                            if stop_event.is_set():
+                                break
+                            fpath = os.path.join(dirpath, name)
+                            pending.add(pool.submit(migrate_file, fpath))
+                            if len(pending) >= max_queued:
+                                done, pending = concurrent.futures.wait(
+                                    pending, return_when=concurrent.futures.FIRST_COMPLETED
+                                )
+                                for fut in done:
+                                    fut.result()
+                for fut in concurrent.futures.as_completed(pending):
+                    fut.result()
+        finally:
+            done_event.set()
+            reporter.join(timeout=5)
+            # Clean up any leftover active temps on signal shutdown
+            with active_temps_lock:
+                leftovers = list(active_temps)
+            for tmp in leftovers:
+                cleanup_temp(tmp)
+
+        elapsed = time.monotonic() - start_time
+        gib = int(stats["bytes_migrated"]) / (1024 ** 3)
+        log(
+            f"Finished in {elapsed/60:.1f}m: scanned={stats['scanned']}, "
+            f"migrated={stats['migrated']} ({gib:.2f} GiB), "
+            f"already_target={stats['already_target']}, hardlinks={stats['hardlinks_relinked']}, "
+            f"skipped_recent={stats['skipped_recent']}, skipped_mod={stats['skipped_modified']}, "
+            f"stale_temps_removed={stats['stale_temps_removed']}, errors={stats['errors']}"
+        )
+
+        if stop_event.is_set():
+            return 143
+        return 1 if int(stats["errors"]) > 0 else 0
+
+
+    if __name__ == "__main__":
+        sys.exit(main())

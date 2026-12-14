@@ -9,6 +9,7 @@ resources:
 - ../../../../components/cephfs-mounts/tv-folder.yaml
 - ./pvc.yaml
 - ./helmrelease.yaml
+- ./backendtlspolicy.yaml
 configMapGenerator:
 - name: plex-loki-rules
   files:

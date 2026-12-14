@@ -5,3 +5,7 @@ machine:
     nodeIP:
       validSubnets:
         - 10.200.2.0/24
+        # Match any Global Unicast IPv6 address (survives dynamic ISP PD changes).
+        # Safe because host SLAAC/RA is restricted to bond0 only (see machine-sysctls.yaml);
+        # bond0.100 is only for Multus pods and does not receive a host GUA.
+        - 2000::/3

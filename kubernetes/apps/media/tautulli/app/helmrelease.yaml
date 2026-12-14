@@ -11,21 +11,6 @@ spec:
     kind: OCIRepository
     name: app-template
   maxHistory: 3
-  install:
-    createNamespace: true
-    remediation:
-      retries: 3
-  upgrade:
-    crds: CreateReplace
-    cleanupOnFail: true
-    remediation:
-      retries: 3
-      strategy: uninstall
-  rollback:
-    recreate: true
-    cleanupOnFail: true
-  uninstall:
-    keepHistory: false
   values:
     global:
       nameOverride: *app
@@ -39,7 +24,7 @@ spec:
           app:
             image:
               repository: ghcr.io/home-operations/tautulli
-              tag: 2.17.2
+              tag: 2.19.2
               pullPolicy: IfNotPresent
             env:
               TZ: America/Los_Angeles

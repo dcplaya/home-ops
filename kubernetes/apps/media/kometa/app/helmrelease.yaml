@@ -26,11 +26,12 @@ spec:
           app:
             image:
               repository: docker.io/kometateam/kometa
-              tag: v2.4.4@sha256:90e53a6bdf9343d63702767f8f6d6da09902e7bd174850120ac50d39a0722ff1
+              tag: v2.5.5@sha256:864cec57d099c71a26a5a5ce2784d34d9b53874c91269c3a12df3949eab96562
             env:
               TZ: America/Los_Angeles
               PMM_READ_ONLY_CONFIG: true
               PMM_TIME: "00:00,01:00,02:00,03:00,04:00,05:00,06:00,07:00,08:00,09:00,10:00,11:00,12:00,13:00,14:00,15:00,16:00,17:00,18:00,19:00,20:00,21:00,22:00,23:00"
+              # KOMETA_RUN: "true"
             envFrom:
               - secretRef:
                   name: kometa
@@ -92,3 +93,5 @@ spec:
         - path: /config/99-overlays.yml
           subPath: 99-overlays.yml
           readOnly: true
+      tmp:
+        type: emptyDir

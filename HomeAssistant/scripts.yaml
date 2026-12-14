@@ -1,0 +1,9 @@
+washing_machine_reset_water_filter_date:
+  alias: Washing Machine - Reset Water Filter Date
+  sequence:
+  - service: input_datetime.set_datetime
+    data_template:
+      date: '{{ now().strftime(''%Y-%m-%d'') }}'
+    target:
+      entity_id: input_datetime.washing_machine_last_date_of_filter_cleaning
+  mode: single

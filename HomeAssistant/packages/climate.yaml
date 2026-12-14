@@ -1,0 +1,167 @@
+# =============================================================================
+# Climate Presence (Away/Home Eco) & Home Modes (Guest / Vacation) Package
+# Install path: /config/packages/climate.yaml
+#
+# Behavior:
+# - Guest Mode (`input_boolean.guest_mode`):
+#     * Pauses away automations (Departure lights/garage/vacuum and Away Eco)
+#       when both Drew and Cara leave the house.
+#     * Turning Guest Mode ON while the Nest is in Eco immediately resumes
+#       normal comfort mode (`preset_mode: none`).
+#     * Turning Guest Mode OFF while both Drew and Cara are away enables Eco
+#       after 1 minute.
+# - Vacation Mode (`input_boolean.vacation_mode`):
+#     * Immediately puts `climate.nest_thermostat` into Eco mode and locks it
+#       there even if someone stops by briefly.
+#     * Turning Vacation Mode OFF immediately resumes normal comfort mode so
+#       you can pre-condition the house on the way home.
+# - Away / Home Eco (`climate.nest_thermostat`):
+#     * Switches to `preset_mode: eco` after both Drew and Cara have been away
+#       from `home` for 10 minutes (unless Guest Mode is ON).
+#     * Restores `preset_mode: none` as soon as either Drew or Cara arrives
+#       home (unless Vacation Mode is ON).
+# =============================================================================
+
+input_boolean:
+  guest_mode:
+    name: "Guest Mode"
+    icon: mdi:account-group
+
+  vacation_mode:
+    name: "Vacation Mode"
+    icon: mdi:airplane
+
+automation:
+  - id: home_modes_mutual_exclusion
+    alias: "Home Modes - Keep Guest and Vacation Mode Mutually Exclusive"
+    description: "Turns off Vacation Mode when Guest Mode is enabled, and vice versa."
+    triggers:
+      - trigger: state
+        entity_id: input_boolean.guest_mode
+        to: "on"
+        id: guest
+      - trigger: state
+        entity_id: input_boolean.vacation_mode
+        to: "on"
+        id: vacation
+    conditions: []
+    actions:
+      - choose:
+          - conditions:
+              - condition: trigger
+                id: guest
+              - condition: state
+                entity_id: input_boolean.vacation_mode
+                state: "on"
+            sequence:
+              - action: input_boolean.turn_off
+                target:
+                  entity_id: input_boolean.vacation_mode
+          - conditions:
+              - condition: trigger
+                id: vacation
+              - condition: state
+                entity_id: input_boolean.guest_mode
+                state: "on"
+            sequence:
+              - action: input_boolean.turn_off
+                target:
+                  entity_id: input_boolean.guest_mode
+    mode: queued
+
+  - id: climate_away_eco_mode
+    alias: "Climate - Set Nest Eco Mode When Away or On Vacation"
+    description: >-
+      Switches climate.nest_thermostat to Eco preset when both Drew and Cara
+      have been away for 10 minutes (and Guest Mode is off), or immediately
+      when Vacation Mode is enabled.
+    triggers:
+      - trigger: state
+        entity_id:
+          - person.drew_carpenter
+          - person.cara_shultz
+        from: "home"
+        for:
+          minutes: 10
+        id: departed
+      - trigger: state
+        entity_id: input_boolean.guest_mode
+        to: "off"
+        for:
+          minutes: 1
+        id: guest_off
+      - trigger: state
+        entity_id: input_boolean.vacation_mode
+        to: "on"
+        id: vacation_on
+    conditions:
+      - condition: template
+        alias: "Thermostat is active (not off/unavailable) and not already in Eco"
+        value_template: >-
+          {{ states('climate.nest_thermostat') not in ['off', 'unavailable', 'unknown']
+             and state_attr('climate.nest_thermostat', 'preset_mode') != 'eco' }}
+      - condition: or
+        conditions:
+          - condition: state
+            entity_id: input_boolean.vacation_mode
+            state: "on"
+          - condition: and
+            conditions:
+              - condition: state
+                entity_id: input_boolean.guest_mode
+                state: "off"
+              - condition: not
+                conditions:
+                  - condition: state
+                    entity_id: person.drew_carpenter
+                    state: "home"
+              - condition: not
+                conditions:
+                  - condition: state
+                    entity_id: person.cara_shultz
+                    state: "home"
+    actions:
+      - action: climate.set_preset_mode
+        target:
+          entity_id: climate.nest_thermostat
+        data:
+          preset_mode: eco
+    mode: single
+
+  - id: climate_home_resume
+    alias: "Climate - Resume Nest Comfort Mode On Arrival"
+    description: >-
+      Exits Eco preset on climate.nest_thermostat when Drew or Cara arrives
+      home (unless Vacation Mode is on), when Guest Mode is turned on, or when
+      Vacation Mode is turned off.
+    triggers:
+      - trigger: state
+        entity_id:
+          - person.drew_carpenter
+          - person.cara_shultz
+        to: "home"
+        id: arrived
+      - trigger: state
+        entity_id: input_boolean.guest_mode
+        to: "on"
+        id: guest_on
+      - trigger: state
+        entity_id: input_boolean.vacation_mode
+        to: "off"
+        id: vacation_off
+    conditions:
+      - condition: template
+        alias: "Thermostat is active and currently in Eco mode"
+        value_template: >-
+          {{ states('climate.nest_thermostat') not in ['off', 'unavailable', 'unknown']
+             and state_attr('climate.nest_thermostat', 'preset_mode') == 'eco' }}
+      - condition: state
+        entity_id: input_boolean.vacation_mode
+        state: "off"
+    actions:
+      - action: climate.set_preset_mode
+        target:
+          entity_id: climate.nest_thermostat
+        data:
+          preset_mode: none
+    mode: single

@@ -10,21 +10,6 @@ spec:
     kind: OCIRepository
     name: app-template
   maxHistory: 3
-  install:
-    createNamespace: true
-    remediation:
-      retries: 3
-  upgrade:
-    crds: CreateReplace
-    cleanupOnFail: true
-    remediation:
-      retries: 3
-      strategy: uninstall
-  rollback:
-    recreate: true
-    cleanupOnFail: true
-  uninstall:
-    keepHistory: false
   values:
     controllers:
       overseerr:
@@ -35,7 +20,7 @@ spec:
           app:
             image:
               repository: ghcr.io/seerr-team/seerr
-              tag: develop@sha256:86c8eb6a47eabfaec07425173d87a3bf15dc1800dfc616c48447ee8fd0e47b1a
+              tag: develop@sha256:0da6ab709b8cbc3d0d1e7c7f761940a2efdd64561b99c3f4fefdf597df22188e
               pullPolicy: IfNotPresent
             env:
               TZ: America/Los_Angeles
@@ -99,6 +84,8 @@ spec:
           overseerr:
             app:
             - path: /app/config/Backups
+      tmp:
+        type: emptyDir
 
     route:
       app:
