@@ -26,7 +26,7 @@ spec:
           app:
             image:
               repository: docker.io/kometateam/kometa
-              tag: v2.4.8@sha256:c58f6d4af511613f218b6dafbfc84078af4e5a6089790c1fdba58fd7c5dad70a
+              tag: v2.5.5@sha256:864cec57d099c71a26a5a5ce2784d34d9b53874c91269c3a12df3949eab96562
             env:
               TZ: America/Los_Angeles
               PMM_READ_ONLY_CONFIG: true
@@ -93,3 +93,5 @@ spec:
         - path: /config/99-overlays.yml
           subPath: 99-overlays.yml
           readOnly: true
+      tmp:
+        type: emptyDir

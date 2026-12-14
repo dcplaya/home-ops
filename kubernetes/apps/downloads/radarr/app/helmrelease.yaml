@@ -10,21 +10,6 @@ spec:
     kind: OCIRepository
     name: app-template
   maxHistory: 3
-  install:
-    createNamespace: true
-    remediation:
-      retries: 3
-  upgrade:
-    crds: CreateReplace
-    cleanupOnFail: true
-    remediation:
-      retries: 3
-      strategy: uninstall
-  rollback:
-    recreate: true
-    cleanupOnFail: true
-  uninstall:
-    keepHistory: false
   values:
     global:
       nameOverride: *app
@@ -38,7 +23,7 @@ spec:
           app:
             image:
               repository: ghcr.io/home-operations/radarr
-              tag: 6.4.2.10590
+              tag: 7.1.0.10948
               pullPolicy: IfNotPresent
             env:
               TZ: America/Los_Angeles

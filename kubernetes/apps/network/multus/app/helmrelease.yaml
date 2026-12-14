@@ -26,13 +26,13 @@ spec:
           cni-plugins:
             image:
               repository: ghcr.io/home-operations/cni-plugins
-              tag: 1.9.1
+              tag: 1.10.0
 
         containers:
           multus:
             image:
               repository: ghcr.io/k8snetworkplumbingwg/multus-cni
-              tag: v4.3.0
+              tag: v4.3.2
             command:
             - /thin_entrypoint
             args:

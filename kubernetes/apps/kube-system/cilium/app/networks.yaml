@@ -1,12 +1,15 @@
 ---
-apiVersion: cilium.io/v2alpha1
+apiVersion: cilium.io/v2
 kind: CiliumLoadBalancerIPPool
 metadata:
   name: pool
 spec:
   allowFirstLastIPs: "No"
   blocks:
-    - cidr: "10.200.2.0/24"
+    - start: 10.200.2.100
+      stop: 10.200.2.250
+    - start: fd00:200:2::100
+      stop: fd00:200:2::250
 ---
 apiVersion: cilium.io/v2alpha1
 kind: CiliumL2AnnouncementPolicy
@@ -22,7 +25,7 @@ spec:
     matchLabels:
       kubernetes.io/os: linux
 ---
-apiVersion: cilium.io/v2alpha1
+apiVersion: cilium.io/v2
 kind: CiliumBGPAdvertisement
 metadata:
   name: bgp-advertisement-config
@@ -38,7 +41,7 @@ spec:
         matchExpressions:
           - { key: somekey, operator: NotIn, values: ["never-used-value"] }
 ---
-apiVersion: cilium.io/v2alpha1
+apiVersion: cilium.io/v2
 kind: CiliumBGPPeerConfig
 metadata:
   name: bgp-peer-config-v4
@@ -50,7 +53,19 @@ spec:
         matchLabels:
           advertise: bgp
 ---
-apiVersion: cilium.io/v2alpha1
+apiVersion: cilium.io/v2
+kind: CiliumBGPPeerConfig
+metadata:
+  name: bgp-peer-config-v6
+spec:
+  families:
+    - afi: ipv6
+      safi: unicast
+      advertisements:
+        matchLabels:
+          advertise: bgp
+---
+apiVersion: cilium.io/v2
 kind: CiliumBGPClusterConfig
 metadata:
   name: bgp-cluster-config
@@ -67,3 +82,8 @@ spec:
           peerAddress: 10.200.2.1
           peerConfigRef:
             name: bgp-peer-config-v4
+        - name: peer-64513-v6
+          peerASN: 64513
+          peerAddress: "2601:642:4e00:2a65::1"
+          peerConfigRef:
+            name: bgp-peer-config-v6

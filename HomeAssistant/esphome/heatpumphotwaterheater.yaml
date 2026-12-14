@@ -1,0 +1,46 @@
+---
+substitutions:
+  tx_pin: GPIO06
+  rx_pin: GPIO05
+  device_name: "Water Heater"
+  wifi_ssid: !secret wifissid
+  wifi_password: !secret wifipass
+  wifi_domain: !secret domain
+  api_encryption_key: !secret api_encryption_key
+  ota_password: !secret devicepass
+
+esp32:
+  board: esp32-s3-devkitc-1
+  variant: esp32s3
+  framework:
+    type: esp-idf
+
+packages:
+  econet:
+    url: https://github.com/esphome-econet/esphome-econet
+    ref: main
+    file: econet_heatpump_water_heater.yaml
+
+dashboard_import:
+  package_import_url: github://esphome-econet/esphome-econet/build-yaml/${name}-esp32s3.yaml@${github_ref}
+  import_full_config: false
+
+# Added this myself below this line
+
+wifi:
+  ssid: !secret wifissid
+  password: !secret wifipass
+  domain: !secret domain
+  min_auth_mode: WPA2
+  ap:
+    ssid: "${device_name} Fallback"
+    password: !secret fallback_password
+
+ota:
+  - platform: esphome
+    encryption:
+      key: !secret api_encryption_key
+
+api:
+  encryption:
+    key: !secret api_encryption_key

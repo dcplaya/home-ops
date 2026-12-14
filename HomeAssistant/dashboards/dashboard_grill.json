@@ -1,0 +1,363 @@
+{
+  "views": [
+    {
+      "badges": [],
+      "cards": [
+        {
+          "align_icon": "left",
+          "align_state": "center",
+          "color_thresholds": [
+            {
+              "color": "#f39c12",
+              "value": 50
+            },
+            {
+              "color": "#d35400",
+              "value": 75
+            },
+            {
+              "color": "#c0392b",
+              "value": 100
+            }
+          ],
+          "entities": [
+            {
+              "entity": "sensor.thermostat_grill_probe01_temperature",
+              "name": "Probe 1"
+            },
+            {
+              "entity": "sensor.thermostat_grill_probe02_temperature",
+              "name": "Probe 2"
+            },
+            {
+              "entity": "sensor.thermostat_grill_probe03_temperature",
+              "name": "Probe 3"
+            },
+            {
+              "entity": "sensor.thermostat_grill_probe04_temperature",
+              "name": "Probe 4"
+            }
+          ],
+          "fill": true,
+          "hours_to_show": 12,
+          "name": "Grill Probes",
+          "points_per_hour": 60,
+          "type": "custom:mini-graph-card"
+        },
+        {
+          "cards": [
+            {
+              "card_type": "pop-up",
+              "hash": "#probe01-settings",
+              "icon": "mdi:thermometer-probe",
+              "name": "Probe 1",
+              "style": "${card.querySelector('.bubble-name').innerText = \"It's currently\"}\n",
+              "type": "custom:bubble-card"
+            },
+            {
+              "card_type": "button",
+              "entity": "automation.probe_01_out_of_tolerance",
+              "icon": "mdi:alarm-bell",
+              "name": "Alerts",
+              "show_state": true,
+              "type": "custom:bubble-card"
+            },
+            {
+              "button_type": "slider",
+              "card_type": "button",
+              "entity": "input_number.grill_thermostat_probe_01_target_temperature",
+              "icon": "mdi:target",
+              "name": "Target Temperature",
+              "show_state": true,
+              "type": "custom:bubble-card"
+            },
+            {
+              "button_type": "slider",
+              "card_type": "button",
+              "entity": "input_number.grill_thermostat_probe_01_cold_tolerance",
+              "icon": "mdi:snowflake",
+              "name": "Cold Limit",
+              "show_state": true,
+              "type": "custom:bubble-card"
+            },
+            {
+              "button_type": "slider",
+              "card_type": "button",
+              "entity": "input_number.grill_thermostat_probe_01_hot_tolerance",
+              "icon": "mdi:heat-wave",
+              "name": "Hot Limit",
+              "show_state": true,
+              "type": "custom:bubble-card"
+            }
+          ],
+          "description": "Popup that must have its own vertical-stack",
+          "square": false,
+          "type": "vertical-stack"
+        },
+        {
+          "cards": [
+            {
+              "card_type": "pop-up",
+              "hash": "#probe02-settings",
+              "icon": "mdi:thermometer-probe",
+              "name": "Probe 2",
+              "type": "custom:bubble-card"
+            },
+            {
+              "card_type": "button",
+              "entity": "automation.probe_02_out_of_tolerance",
+              "icon": "mdi:alarm-bell",
+              "name": "Alerts",
+              "show_state": true,
+              "type": "custom:bubble-card"
+            },
+            {
+              "button_type": "slider",
+              "card_type": "button",
+              "entity": "input_number.grill_thermostat_probe_02_target_temperature",
+              "icon": "mdi:target",
+              "name": "Target Temperature",
+              "show_state": true,
+              "type": "custom:bubble-card"
+            },
+            {
+              "button_type": "slider",
+              "card_type": "button",
+              "entity": "input_number.grill_thermostat_probe_02_cold_tolerance",
+              "icon": "mdi:snowflake",
+              "name": "Cold Limit",
+              "show_state": true,
+              "type": "custom:bubble-card"
+            },
+            {
+              "button_type": "slider",
+              "card_type": "button",
+              "entity": "input_number.grill_thermostat_probe_02_hot_tolerance",
+              "icon": "mdi:heat-wave",
+              "name": "Hot Limit",
+              "show_state": true,
+              "type": "custom:bubble-card"
+            }
+          ],
+          "description": "Popup that must have its own vertical-stack",
+          "square": false,
+          "type": "vertical-stack"
+        },
+        {
+          "cards": [
+            {
+              "card_type": "pop-up",
+              "hash": "#probe03-settings",
+              "icon": "mdi:thermometer-probe",
+              "name": "Probe 3",
+              "type": "custom:bubble-card"
+            },
+            {
+              "card_type": "button",
+              "entity": "automation.probe_03_out_of_tolerance",
+              "icon": "mdi:alarm-bell",
+              "name": "Alerts",
+              "show_state": true,
+              "type": "custom:bubble-card"
+            },
+            {
+              "button_type": "slider",
+              "card_type": "button",
+              "entity": "input_number.grill_thermostat_probe_03_target_temperature",
+              "icon": "mdi:target",
+              "name": "Target Temperature",
+              "show_state": true,
+              "type": "custom:bubble-card"
+            },
+            {
+              "button_type": "slider",
+              "card_type": "button",
+              "entity": "input_number.grill_thermostat_probe_03_cold_tolerance",
+              "icon": "mdi:snowflake",
+              "name": "Cold Limit",
+              "show_state": true,
+              "type": "custom:bubble-card"
+            },
+            {
+              "button_type": "slider",
+              "card_type": "button",
+              "entity": "input_number.grill_thermostat_probe_03_hot_tolerance",
+              "icon": "mdi:heat-wave",
+              "name": "Hot Limit",
+              "show_state": true,
+              "type": "custom:bubble-card"
+            }
+          ],
+          "description": "Popup that must have its own vertical-stack",
+          "square": false,
+          "type": "vertical-stack"
+        },
+        {
+          "cards": [
+            {
+              "card_type": "pop-up",
+              "hash": "#probe04-settings",
+              "icon": "mdi:thermometer-probe",
+              "name": "Probe 4",
+              "type": "custom:bubble-card"
+            },
+            {
+              "card_type": "button",
+              "entity": "automation.probe_04_out_of_tolerance",
+              "icon": "mdi:alarm-bell",
+              "name": "Alerts",
+              "show_state": true,
+              "type": "custom:bubble-card"
+            },
+            {
+              "button_type": "slider",
+              "card_type": "button",
+              "entity": "input_number.grill_thermostat_probe_04_target_temperature",
+              "icon": "mdi:target",
+              "name": "Target Temperature",
+              "show_state": true,
+              "type": "custom:bubble-card"
+            },
+            {
+              "button_type": "slider",
+              "card_type": "button",
+              "entity": "input_number.grill_thermostat_probe_04_cold_tolerance",
+              "icon": "mdi:snowflake",
+              "name": "Cold Limit",
+              "show_state": true,
+              "type": "custom:bubble-card"
+            },
+            {
+              "button_type": "slider",
+              "card_type": "button",
+              "entity": "input_number.grill_thermostat_probe_04_hot_tolerance",
+              "icon": "mdi:heat-wave",
+              "name": "Hot Limit",
+              "show_state": true,
+              "sub_button": [
+                {
+                  "icon": "mdi:plus",
+                  "name": "Increase Limit",
+                  "show_background": false,
+                  "show_icon": true,
+                  "show_name": false,
+                  "tap_action": {
+                    "action": null
+                  }
+                }
+              ],
+              "type": "custom:bubble-card"
+            }
+          ],
+          "description": "Popup that must have its own vertical-stack",
+          "square": false,
+          "type": "vertical-stack"
+        },
+        {
+          "1_icon": "mdi:thermometer-probe",
+          "1_link": "#probe01-settings",
+          "1_name": "Probe 1",
+          "2_icon": "mdi:thermometer-probe",
+          "2_link": "#probe02-settings",
+          "2_name": "Probe 2",
+          "3_icon": "mdi:thermometer-probe",
+          "3_link": "#probe03-settings",
+          "3_name": "Probe 3",
+          "4_icon": "mdi:thermometer-probe",
+          "4_link": "#probe04-settings",
+          "4_name": "Probe 4",
+          "card_type": "horizontal-buttons-stack",
+          "styles": "/* Move the buttons up from the bottom of the screen a little*/ .horizontal-buttons-stack-card {\n  bottom: 50px !important;\n} /* Selector for the '#probe01-settings' button  */ .probe01-settings > .background-color {\n  opacity: 1 !important;\n  background-color: ${hass.states['automation.probe_01_out_of_tolerance'].state === 'on' ? 'green' : 'gray'} !important;\n} /* Selector for the '#probe02-settings' button  */ .probe02-settings > .background-color {\n  opacity: 1 !important;\n  background-color: ${hass.states['automation.probe_02_out_of_tolerance'].state === 'on' ? 'green' : 'gray'} !important;\n} /* Selector for the '#probe03-settings' button  */ .probe03-settings > .background-color {\n  opacity: 1 !important;\n  background-color: ${hass.states['automation.probe_03_out_of_tolerance'].state === 'on' ? 'green' : 'gray'} !important;\n} /* Selector for the '#probe04-settings' button  */ .probe04-settings > .background-color {\n  opacity: 1 !important;\n  background-color: ${hass.states['automation.probe_04_out_of_tolerance'].state === 'on' ? 'green' : 'gray'} !important;\n}\n",
+          "type": "custom:bubble-card"
+        }
+      ],
+      "icon": "mdi:grill",
+      "panel": false,
+      "title": "Grill"
+    },
+    {
+      "cards": [
+        {
+          "color_thresholds": [
+            {
+              "color": "#f39c12",
+              "value": 200
+            },
+            {
+              "color": "#d35400",
+              "value": 250
+            },
+            {
+              "color": "#c0392b",
+              "value": 275
+            }
+          ],
+          "entities": [
+            {
+              "entity": "sensor.thermostat_grill_probe01_temperature",
+              "name": "Probe 1"
+            },
+            {
+              "entity": "sensor.thermostat_grill_probe02_temperature",
+              "name": "Probe 2"
+            }
+          ],
+          "hours_to_show": 12,
+          "name": "Grill Probes",
+          "points_per_hour": 0.25,
+          "type": "custom:mini-graph-card"
+        },
+        {
+          "button_type": "name",
+          "card_layout": "large",
+          "card_type": "button",
+          "name": "Test Buttons",
+          "show name": false,
+          "show_icon": false,
+          "styles": ".card-content {\n  width: 100%;\n  margin: 0 !important;\n}\n.bubble-button-card-container {\n  background: none;\n}\n.bubble-sub-button {\n  height: 46px !important;\n  width: 46px !important;\n}\n.bubble-sub-button-container {\n  width: 100%;\n  justify-content: space-between !important;\n}\n.bubble-sub-button-icon {\n  --mdc-icon-size: inherit !important;\n}\n.bubble-name-container {\n  margin-right: 0px !important;\n}\n",
+          "sub_button": [
+            {
+              "icon": "mdi:thermometer-probe",
+              "name": "Probe 1",
+              "show_background": false,
+              "tap_action": {
+                "action": "navigate",
+                "navigation_path": "#probe01-settings"
+              }
+            },
+            {
+              "icon": "mdi:thermometer-probe",
+              "name": "Probe 2",
+              "show_background": false,
+              "tap_action": {
+                "action": "navigate",
+                "navigation_path": "#probe02-settings"
+              }
+            },
+            {
+              "icon": "mdi:thermometer-probe",
+              "name": "Probe 3",
+              "show_background": false,
+              "tap_action": {
+                "action": "navigate",
+                "navigation_path": "#probe03-settings"
+              }
+            },
+            {
+              "icon": "mdi:thermometer-probe",
+              "name": "Probe 4",
+              "show_background": false,
+              "tap_action": {
+                "action": "navigate",
+                "navigation_path": "#probe04-settings"
+              }
+            }
+          ],
+          "type": "custom:bubble-card"
+        }
+      ],
+      "path": "test",
+      "title": "Test"
+    }
+  ]
+}

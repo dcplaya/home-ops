@@ -7,4 +7,23 @@ machine:
     net.ipv4.neigh.default.gc_thresh1: "4096"  # Prevent ARP cache overflows
     net.ipv4.neigh.default.gc_thresh2: "8192"  # Prevent ARP cache overflows
     net.ipv4.neigh.default.gc_thresh3: "16384" # Prevent ARP cache overflows
+    # IPv6 dual-stack & SLAAC:
+    # - Forwarding is required for K8s/Cilium IPv6 pod routing, which normally
+    #   causes Linux to ignore Router Advertisements unless accept_ra=2.
+    # - Keep RA/SLAAC enabled ONLY on bond0 and disabled on default & bond0.100
+    #   (bond0.100 is only used for Multus macvlan pods, which manage their own
+    #   IPv6 inside their pod network namespaces). This guarantees:
+    #     1) Only bond0 installs the ::/0 default route.
+    #     2) Only bond0 gets a host GUA, so kubelet validSubnets (2000::/3)
+    #        always selects bond0 and survives ISP prefix changes.
+    net.ipv6.conf.all.forwarding: "1"
+    net.ipv6.conf.default.forwarding: "1"
+    net.ipv6.conf.default.accept_ra: "0"
+    net.ipv6.conf.bond0.accept_ra: "2"
+    net.ipv6.conf.bond0.accept_ra_defrtr: "1"
+    # Slash syntax is required by Talos/sysctl for interface names containing a dot
+    net/ipv6/conf/bond0.100/accept_ra: "0"
+    net.ipv6.neigh.default.gc_thresh1: "4096"  # Prevent NDP cache overflows
+    net.ipv6.neigh.default.gc_thresh2: "8192"  # Prevent NDP cache overflows
+    net.ipv6.neigh.default.gc_thresh3: "16384" # Prevent NDP cache overflows
     user.max_user_namespaces: "11255"          # User Namespaces

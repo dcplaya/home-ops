@@ -10,7 +10,7 @@ spec:
     mediaType: application/vnd.cncf.helm.chart.content.v1.tar+gzip
     operation: copy
   ref:
-    tag: v1.19.6
+    tag: 1.21.4
   url: oci://ghcr.io/rook/rook-ceph-cluster
 ---
 # yaml-language-server: $schema=https://kubernetes-schemas.pages.dev/helm.toolkit.fluxcd.io/helmrelease_v2.json
@@ -29,9 +29,17 @@ spec:
       retries: -1
   upgrade:
     cleanupOnFail: true
+    # Rolling 22 OSDs / CephX key rotations can exceed Helm's timeout; avoid Helm
+    # timing out and attempting an unsupported Ceph downgrade rollback.
+    disableWait: true
     remediation:
       retries: 3
   values:
+    # Pin Ceph Umbrella (v21.2.0) explicitly so future Rook chart updates
+    # don't trigger simultaneous Rook + Ceph upgrades.
+    cephImage:
+      repository: quay.io/ceph/ceph
+      tag: v21.2.0
     monitoring:
       enabled: true
       createPrometheusRules: true
@@ -46,13 +54,6 @@ spec:
         parentRefs:
         - name: envoy-internal
           namespace: network
-    # security:
-    #   cephx:
-    #     daemon:
-    #       keyRotationPolicy: KeyGeneration
-    #       keyGeneration: 2
-    #   keyRotation:
-    #     enabled: true
     configOverride: |
       [osd]
       osd_max_backfills = 6
@@ -75,12 +76,27 @@ spec:
         disable: false
       csi:
         readAffinity:
-          enabled: true
+          # Disabled due to Ceph v21.2.0 OSD regression rejecting kernel CephFS writes
+          # carrying localize_reads with -EINVAL ("localized reads with rwordered not allowed").
+          # Re-enable once Ceph fixes this in v21.2.1+.
+          enabled: false
       dashboard:
         enabled: true
         urlPrefix: /
         ssl: false
         prometheusEndpoint: http://kube-prometheus-stack-prometheus.observability.svc:9090
+      healthCheck:
+        # Mute expected non-core AES client warnings until Talos nodes run Linux kernel 7.0+
+        # and CSI/CephClient keys can be migrated to aes256k (change to unmute afterwards).
+        muteHealthWarning:
+          AUTH_INSECURE_ROTATING_SERVICE_KEY_TYPE:
+            policy: mute
+          AUTH_INSECURE_CLIENT_KEY_TYPE:
+            policy: mute
+          AUTH_INSECURE_KEYS_ALLOWED:
+            policy: mute
+          AUTH_INSECURE_KEYS_CREATABLE:
+            policy: mute
       mgr:
         modules:
         # - name: diskprediction_local
@@ -89,14 +105,24 @@ spec:
           enabled: true
         - name: pg_autoscaler
           enabled: true
+        # Disabled per Rook v1.20 upgrade guide before upgrading to Ceph Tentacle (v20)
         - name: rook
-          enabled: true
+          enabled: false
       mon:
         count: 3
         allowMultiplePerNode: false
       network:
         connections:
           requireMsgr2: true
+      security:
+        cephx:
+          # Rotate core daemon keys to aes256k alongside the Ceph upgrade to resolve CVE-2025-30156
+          daemon:
+            keyRotationPolicy: KeyGeneration
+            keyGeneration: 2
+          csi:
+            # Required until Kubernetes nodes run Linux kernel 7.0+ (currently 6.18.x)
+            keyType: aes
       resources:
         osd:
           requests:
@@ -204,9 +230,7 @@ spec:
         - name: n100-08
           devices:
           # HDDs
-          - name: "/dev/disk/by-id/ata-ST18000NM003D-3DL103_ZVT7C06H"
-            config:
-              metadataDevice: "/dev/disk/by-id/nvme-WDC_PC_SN720_SDAQNTW-512G-1001_1850C2801787-part1"
+          - name: "/dev/disk/by-id/ata-MB018000GYDKR_ZR554EZ0"
           - name: "/dev/disk/by-id/ata-ST18000NM000J-2TV103_WR500Y0J"
             config:
               metadataDevice: "/dev/disk/by-id/nvme-WDC_PC_SN720_SDAQNTW-512G-1001_1850C2801787-part2"
@@ -277,6 +301,17 @@ spec:
           erasureCoded:
             dataChunks: 4
             codingChunks: 2
+        - name: ec-4-2-isa
+          failureDomain: host
+          deviceClass: hdd
+          erasureCoded:
+            dataChunks: 4
+            codingChunks: 2
+            algorithm: isa
+            technique: reed_sol_van
+            stripeUnit: 16Ki
+          parameters:
+            allow_ec_optimizations: "true"
         metadataServer:
           activeCount: 1
           activeStandby: true
@@ -300,7 +335,7 @@ spec:
         enabled: true
         isDefault: false
         name: ceph-filesystem
-        pool: erasurecoded
+        pool: ec-4-2-isa
         reclaimPolicy: Delete
         allowVolumeExpansion: true
         parameters:

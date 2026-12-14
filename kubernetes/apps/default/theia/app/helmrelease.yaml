@@ -1,0 +1,635 @@
+---
+# yaml-language-server: $schema=https://raw.githubusercontent.com/bjw-s/helm-charts/main/charts/other/app-template/schemas/helmrelease-helm-v5.schema.json
+apiVersion: helm.toolkit.fluxcd.io/v2
+kind: HelmRelease
+metadata:
+  name: &app theia
+spec:
+  interval: 15m
+  chartRef:
+    kind: OCIRepository
+    name: app-template
+  maxHistory: 3
+  values:
+    global:
+      nameOverride: *app
+
+    serviceAccount:
+      theia: {}
+
+    defaultPodOptions:
+      automountServiceAccountToken: true
+      enableServiceLinks: true
+      hostname: "theia"
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: &uid 1000
+        runAsGroup: *uid
+        fsGroup: *uid
+        fsGroupChangePolicy: OnRootMismatch
+        supplementalGroups: [ 34, 10000 ]
+        seccompProfile: { type: RuntimeDefault }
+      affinity:
+        podAntiAffinity:
+          preferredDuringSchedulingIgnoredDuringExecution:
+          - podAffinityTerm:
+              labelSelector:
+                matchExpressions:
+                - key: app.kubernetes.io/instance
+                  operator: In
+                  values:
+                  - "theia"
+              topologyKey: kubernetes.io/hostname
+            weight: 1
+      nodeSelector:
+        kubernetes.io/arch: "amd64"
+
+    controllers:
+      theia:
+        annotations:
+          # Only reload on 1Password-backed secrets; ignore the short-lived `talos`
+          # ServiceAccount secret which rotates every 5h (kubelet updates it in-place).
+          secret.reloader.stakater.com/reload: "theia-secret,theia-secret-env"
+
+        serviceAccount:
+          identifier: theia
+
+        initContainers:
+          init-tools:
+            image:
+              repository: docker.io/library/buildpack-deps
+              tag: "bookworm-curl@sha256:47829a8a72a39ce95fd43d0676572a3e6b7488caa2d6cadae9fe90b0ff77e755"
+              pullPolicy: IfNotPresent
+            command:
+              - /bin/bash
+              - -c
+              - |
+                set -euo pipefail
+                mkdir -p /home/coder/.local/bin
+                export PATH="/home/coder/.local/bin:$PATH"
+
+                # 1. Antigravity CLI (agy)
+                if [ ! -x "/home/coder/.local/bin/agy" ]; then
+                  echo "Installing Antigravity CLI (agy)..."
+                  curl -fsSL https://antigravity.google/cli/install.sh | bash
+                else
+                  echo "Antigravity CLI already installed: $(/home/coder/.local/bin/agy --version)"
+                fi
+
+                # 2. mise (manages kubectl, flux, helm, sops, talosctl, python, etc. via .mise.toml)
+                if [ ! -x "/home/coder/.local/bin/mise" ]; then
+                  echo "Installing mise..."
+                  curl -fsSL https://mise.run | sh
+                else
+                  echo "mise already installed: $(/home/coder/.local/bin/mise --version)"
+                fi
+
+                # 3. atuin (static musl build — theia-ide is Debian Bookworm / glibc 2.36)
+                /home/coder/.local/bin/mise unuse -g aqua:atuinsh/atuin 2>/dev/null || true
+                if [ ! -x "/home/coder/.local/bin/atuin" ] || ! /home/coder/.local/bin/atuin --version >/dev/null 2>&1; then
+                  echo "Installing static musl atuin..."
+                  curl -fsSL https://github.com/atuinsh/atuin/releases/latest/download/atuin-x86_64-unknown-linux-musl.tar.gz \
+                    | tar -xz --strip-components=1 -C /home/coder/.local/bin --wildcards '*/atuin'
+                else
+                  echo "atuin already installed: $(/home/coder/.local/bin/atuin --version)"
+                fi
+
+                # 4. Global CLI & Kubernetes tools via mise (persisted on no-backup misc PVC)
+                missing=""
+                while read -r bin spec; do
+                  [ -z "$bin" ] && continue
+                  if ! /home/coder/.local/bin/mise which "$bin" >/dev/null 2>&1; then
+                    missing="$missing $spec"
+                  fi
+                done <<'EOF'
+                k9s aqua:derailed/k9s
+                kubectl aqua:kubernetes/kubectl
+                krew aqua:kubernetes-sigs/krew
+                helm aqua:helm/helm
+                helmfile aqua:helmfile/helmfile
+                kustomize aqua:kubernetes-sigs/kustomize
+                kubeconform aqua:yannh/kubeconform
+                flux aqua:fluxcd/flux2
+                talosctl aqua:siderolabs/talos
+                talhelper aqua:budimanjojo/talhelper
+                cilium aqua:cilium/cilium-cli
+                sops aqua:getsops/sops
+                age aqua:FiloSottile/age
+                task aqua:go-task/task
+                jq aqua:jqlang/jq
+                yq aqua:mikefarah/yq
+                gh aqua:cli/cli
+                rg aqua:BurntSushi/ripgrep
+                opencode aqua:anomalyco/opencode
+                uv aqua:astral-sh/uv
+                starship aqua:starship/starship
+                fzf aqua:junegunn/fzf
+                zoxide aqua:ajeetdsouza/zoxide
+                eza aqua:eza-community/eza
+                bat aqua:sharkdp/bat
+                fd aqua:sharkdp/fd
+                tmux aqua:tmux/tmux-builds
+                EOF
+                if [ -n "$missing" ]; then
+                  echo "Installing tools via mise:$missing"
+                  /home/coder/.local/bin/mise use -g -y $missing
+                else
+                  echo "All global mise tools already installed"
+                fi
+                ln -sf "$(/home/coder/.local/bin/mise which rg)" /home/coder/.local/bin/rg
+                ln -sf "$(/home/coder/.local/bin/mise which krew)" /home/coder/.local/bin/kubectl-krew
+                ln -sf "$(/home/coder/.local/bin/mise which tmux)" /home/coder/.local/bin/tmux
+                eval "$(/home/coder/.local/bin/mise activate bash)"
+
+                # 5. Standalone Zsh, Oh My Zsh, common plugins, and CLI completions (persisted on no-backup misc PVC)
+                if [ ! -x "/home/coder/.local/bin/zsh" ]; then
+                  echo "Installing standalone Zsh..."
+                  curl -fsSL https://raw.githubusercontent.com/romkatv/zsh-bin/master/install -o /tmp/install-zsh.sh
+                  sh /tmp/install-zsh.sh -q -d /home/coder/.local -e no
+                  rm -f /tmp/install-zsh.sh
+                else
+                  echo "Zsh already installed: $(/home/coder/.local/bin/zsh --version)"
+                fi
+
+                OMZ_DIR="/home/coder/.local/share/oh-my-zsh"
+                if [ ! -f "$OMZ_DIR/oh-my-zsh.sh" ]; then
+                  echo "Installing Oh My Zsh..."
+                  mkdir -p "$OMZ_DIR"
+                  curl -fsSL https://github.com/ohmyzsh/ohmyzsh/archive/refs/heads/master.tar.gz \
+                    | tar -xz --strip-components=1 -C "$OMZ_DIR"
+                fi
+
+                PLUGIN_DIR="$OMZ_DIR/custom/plugins"
+                mkdir -p "$PLUGIN_DIR"
+                while read -r name repo; do
+                  [ -z "$name" ] && continue
+                  if [ ! -d "$PLUGIN_DIR/$name" ]; then
+                    echo "Installing Zsh plugin: $name..."
+                    mkdir -p "$PLUGIN_DIR/$name"
+                    curl -fsSL "https://github.com/$repo/archive/refs/heads/master.tar.gz" \
+                      | tar -xz --strip-components=1 -C "$PLUGIN_DIR/$name"
+                  fi
+                done <<'EOF'
+                zsh-autosuggestions zsh-users/zsh-autosuggestions
+                zsh-syntax-highlighting zsh-users/zsh-syntax-highlighting
+                zsh-completions zsh-users/zsh-completions
+                zsh-history-substring-search zsh-users/zsh-history-substring-search
+                fzf-tab Aloxaf/fzf-tab
+                EOF
+
+                COMP_DIR="/home/coder/.local/share/zsh/site-functions"
+                mkdir -p "$COMP_DIR"
+                gen_comp() {
+                  local name="$1"
+                  shift
+                  if [ ! -s "$COMP_DIR/_$name" ] && command -v "$name" >/dev/null 2>&1; then
+                    "$@" > "$COMP_DIR/_$name" 2>/dev/null || rm -f "$COMP_DIR/_$name"
+                  fi
+                }
+                gen_comp kubectl kubectl completion zsh
+                gen_comp helm helm completion zsh
+                gen_comp flux flux completion zsh
+                gen_comp talosctl talosctl completion zsh
+                gen_comp talhelper talhelper completion zsh
+                gen_comp k9s k9s completion zsh
+                gen_comp cilium cilium completion zsh
+                gen_comp gh gh completion -s zsh
+                gen_comp kustomize kustomize completion zsh
+                gen_comp task task --completion zsh
+                gen_comp uv uv generate-shell-completion zsh
+                gen_comp mise mise completion zsh
+                gen_comp atuin atuin gen-completions --shell zsh
+                gen_comp helmfile helmfile completion zsh
+                gen_comp yq yq shell-completion zsh
+                gen_comp rg rg --generate complete-zsh
+                gen_comp starship starship completions zsh
+                gen_comp fd fd --gen-completions zsh
+                gen_comp bat bat --completion zsh
+
+                if [ ! -f "/home/coder/.config/starship.toml" ]; then
+                  mkdir -p /home/coder/.config
+                  cat <<'EOF' > /home/coder/.config/starship.toml
+                [kubernetes]
+                disabled = false
+                EOF
+                fi
+
+                ZSHRC="/home/coder/.zshrc"
+                if [ ! -f "$ZSHRC" ]; then
+                  cat <<'EOF' > "$ZSHRC"
+                # Path & tool activation (before Oh My Zsh so plugins find mise-managed tools)
+                export PATH="/home/coder/.local/bin:$HOME/.krew/bin:$PATH"
+                if [ -x "/home/coder/.local/bin/mise" ]; then
+                  eval "$(/home/coder/.local/bin/mise activate zsh)"
+                fi
+
+                # History & shell options
+                HISTFILE="$HOME/.zsh_history"
+                HISTSIZE=50000
+                SAVEHIST=50000
+                setopt SHARE_HISTORY HIST_IGNORE_ALL_DUPS HIST_IGNORE_SPACE HIST_REDUCE_BLANKS AUTO_CD
+
+                # Oh My Zsh (persisted on no-backup PVC; caches in ~/.cache)
+                export ZSH="/home/coder/.local/share/oh-my-zsh"
+                export ZSH_CUSTOM="$ZSH/custom"
+                export ZSH_CACHE_DIR="$HOME/.cache/oh-my-zsh"
+                export ZSH_COMPDUMP="$HOME/.cache/zcompdump"
+                mkdir -p "$ZSH_CACHE_DIR/completions"
+                ZSH_THEME=""
+                DISABLE_AUTO_UPDATE="true"
+                DISABLE_UPDATE_PROMPT="true"
+                ZSH_DISABLE_COMPFIX="true"
+
+                # Add pre-generated CLI completions and zsh-completions before compinit
+                fpath=(
+                  "/home/coder/.local/share/zsh/site-functions"
+                  "$ZSH_CUSTOM/plugins/zsh-completions/src"
+                  $fpath
+                )
+
+                plugins=(
+                  git
+                  kubectl
+                  helm
+                  fluxcd
+                  gh
+                  extract
+                  colored-man-pages
+                  fzf-tab
+                  zsh-autosuggestions
+                  zsh-syntax-highlighting
+                  zsh-history-substring-search
+                )
+
+                if [ -f "$ZSH/oh-my-zsh.sh" ]; then
+                  source "$ZSH/oh-my-zsh.sh"
+                fi
+
+                # Completion & fzf-tab styling
+                zstyle ':completion:*' matcher-list 'm:{a-z}={A-Za-z}'
+                zstyle ':completion:*' list-colors "$LS_COLORS"
+                zstyle ':completion:*' menu no
+                zstyle ':fzf-tab:complete:cd:*' fzf-preview 'eza -1 --color=always $realpath 2>/dev/null || ls -1 --color=always $realpath'
+                zstyle ':fzf-tab:complete:__zoxide_z:*' fzf-preview 'eza -1 --color=always $realpath 2>/dev/null || ls -1 --color=always $realpath'
+
+                # History substring search keybindings
+                bindkey '^[[A' history-substring-search-up
+                bindkey '^[[B' history-substring-search-down
+                [ -n "$terminfo[kcuu1]" ] && bindkey "$terminfo[kcuu1]" history-substring-search-up
+                [ -n "$terminfo[kcud1]" ] && bindkey "$terminfo[kcud1]" history-substring-search-down
+
+                # Shell integrations (fzf for Ctrl-T/Alt-C, zoxide for smart cd, atuin for synced Ctrl-R history)
+                if command -v fzf >/dev/null 2>&1; then
+                  eval "$(fzf --zsh)"
+                fi
+                if command -v zoxide >/dev/null 2>&1; then
+                  eval "$(zoxide init zsh)"
+                fi
+                if command -v atuin >/dev/null 2>&1; then
+                  eval "$(atuin init zsh)"
+                fi
+
+                # Modern CLI aliases
+                if command -v eza >/dev/null 2>&1; then
+                  alias ls='eza --group-directories-first'
+                  alias ll='eza -la --git --group-directories-first'
+                  alias la='eza -a --group-directories-first'
+                  alias lt='eza --tree --level=2'
+                fi
+                if command -v bat >/dev/null 2>&1; then
+                  alias catp='bat --paging=never'
+                fi
+
+                # Prompt (Starship)
+                if command -v starship >/dev/null 2>&1; then
+                  eval "$(starship init zsh)"
+                fi
+                EOF
+                fi
+
+                # 5b. Configure tmux and auto-attach helper for persistent terminal sessions
+                if [ ! -f "/home/coder/.tmux.conf" ]; then
+                  cat <<'EOF' > /home/coder/.tmux.conf
+                # Terminal & color support (works cleanly with Theia xterm.js)
+                set -g default-terminal "tmux-256color"
+                set -ga terminal-overrides ",xterm-256color:Tc"
+                set -g default-shell "/home/coder/.local/bin/zsh"
+
+                # Usability & scrollback
+                set -g mouse on
+                set -g history-limit 50000
+                set -g base-index 1
+                setw -g pane-base-index 1
+                set -g renumber-windows on
+                set -g focus-events on
+                set -sg escape-time 10
+
+                # Clipboard integration via OSC 52 (browser / xterm.js)
+                set -g set-clipboard on
+                set -g allow-passthrough on
+                EOF
+                fi
+
+                mkdir -p /home/coder/.local/share/theia
+                cat <<'EOF' > /home/coder/.local/share/theia/tmux-autoattach.zsh
+                # Auto-attach each interactive terminal tab to a persistent tmux session.
+                # - Reattaches to the first unattached `theia-*` session after browser reloads/disconnects.
+                # - Creates a new `theia-N` session if all existing ones are already attached so multiple
+                #   Theia terminal tabs stay independent instead of mirroring each other.
+                # - Uses flock + a short claim timestamp so simultaneous tab restores do not collide.
+                # - Set NO_TMUX=1 to bypass auto-attach.
+                _theia_tmux_autoattach() {
+                  emulate -L zsh
+
+                  [[ -o interactive ]] || return 0
+                  [[ -t 0 && -t 1 ]] || return 0
+                  [[ -z "$${TMUX:-}" && -z "$${NO_TMUX:-}" ]] || return 0
+                  [[ "$${TERM:-}" != "dumb" ]] || return 0
+                  command -v tmux >/dev/null 2>&1 || return 0
+
+                  local lockfile="/tmp/theia-tmux-attach.lock"
+                  local target=""
+                  local now
+                  now=$(date +%s)
+
+                  target=$({
+                    if command -v flock >/dev/null 2>&1; then
+                      flock -w 5 9 || exit 1
+                    fi
+
+                    local s_name s_attached s_claim found=""
+                    while IFS='|' read -r s_name s_attached s_claim; do
+                      [[ "$s_name" == theia-* ]] || continue
+                      if [[ "$s_attached" == "0" ]]; then
+                        if [[ -z "$s_claim" ]] || (( now - s_claim > 5 )); then
+                          found="$s_name"
+                          break
+                        fi
+                      fi
+                    done < <(tmux list-sessions -F '#{session_name}|#{session_attached}|#{@theia_claiming}' 2>/dev/null | sort -V)
+
+                    if [[ -z "$found" ]]; then
+                      local n=1
+                      while tmux has-session -t "theia-$${n}" 2>/dev/null; do
+                        (( n++ ))
+                      done
+                      found="theia-$${n}"
+                      tmux new-session -d -s "$found" -c "$PWD" >/dev/null 2>&1 || exit 1
+                    fi
+
+                    tmux set-option -t "$found" @theia_claiming "$now" >/dev/null 2>&1 || true
+                    printf '%s\n' "$found"
+                  } 9>"$lockfile")
+
+                  [[ -n "$target" ]] || return 0
+
+                  tmux attach-session -t "$target"
+                  local rc=$?
+
+                  tmux set-option -qu -t "$target" @theia_claiming 2>/dev/null || true
+
+                  if [[ "$rc" -eq 0 ]] && ! tmux has-session -t "$target" 2>/dev/null; then
+                    exit 0
+                  fi
+                }
+                if [[ -o interactive ]]; then
+                  _theia_tmux_autoattach
+                fi
+                unset -f _theia_tmux_autoattach
+                EOF
+
+                if ! grep -qF 'tmux-autoattach.zsh' "$ZSHRC"; then
+                  cat <<'EOF' >> "$ZSHRC"
+
+                # Persistent tmux auto-attach (set NO_TMUX=1 to bypass)
+                if [ -f "/home/coder/.local/share/theia/tmux-autoattach.zsh" ]; then
+                  source "/home/coder/.local/share/theia/tmux-autoattach.zsh"
+                fi
+                EOF
+                fi
+
+                # 6. Ensure ~/.bashrc activates PATH, mise, krew, and atuin, and ~/.profile sources ~/.bashrc (idempotent)
+                BASHRC="/home/coder/.bashrc"
+                touch "$BASHRC"
+                grep -qF '/home/coder/.local/bin' "$BASHRC" || echo 'export PATH="/home/coder/.local/bin:$PATH"' >> "$BASHRC"
+                grep -qF 'mise activate bash' "$BASHRC" || echo 'eval "$(/home/coder/.local/bin/mise activate bash)"' >> "$BASHRC"
+                grep -qF '.krew/bin' "$BASHRC" || echo 'export PATH="$${KREW_ROOT:-$HOME/.krew}/bin:$PATH"' >> "$BASHRC"
+                grep -qF 'atuin init bash' "$BASHRC" || echo 'if command -v atuin >/dev/null 2>&1; then eval "$(atuin init bash)"; fi' >> "$BASHRC"
+                PROFILE="/home/coder/.profile"
+                touch "$PROFILE"
+                grep -qF '. "$HOME/.bashrc"' "$PROFILE" || echo '[ -f "$HOME/.bashrc" ] && . "$HOME/.bashrc"' >> "$PROFILE"
+
+                # 7. Install SSH and SOPS age keys with 0600 permissions
+                #    (avoids kubelet creating parent dirs as root:root, OpenSSH rejecting 0644,
+                #     and single-line/CRLF keys flattened by 1Password)
+                if [ -f "/var/run/secrets/theia/ssh-privkey" ]; then
+                  mkdir -p /home/coder/.ssh
+                  tr -d '\r' < /var/run/secrets/theia/ssh-privkey \
+                    | sed -E 's/(-----BEGIN [A-Z0-9 ]+-----) */\1\n/; s/ *(-----END [A-Z0-9 ]+-----)/\n\1\n/' \
+                    | sed -E '/-----/!s/ +/\n/g' \
+                    | awk 'NF' > /home/coder/.ssh/id_ed25519
+                  chmod 600 /home/coder/.ssh/id_ed25519
+                  install -m 644 /var/run/secrets/theia/ssh-pubkey /home/coder/.ssh/id_ed25519.pub
+                fi
+                if [ -f "/var/run/secrets/theia/age.agekey" ]; then
+                  mkdir -p /home/coder/.config/sops/age
+                  install -m 600 /var/run/secrets/theia/age.agekey /home/coder/.config/sops/age/keys.txt
+                fi
+
+                # 8. Ensure in-cluster kubeconfig exists (gives k9s/kubectl an active context using the rotating SA token)
+                if [ ! -f "/home/coder/.kube/config" ]; then
+                  mkdir -p /home/coder/.kube
+                  cat <<'EOF' > /home/coder/.kube/config
+                apiVersion: v1
+                kind: Config
+                clusters:
+                - name: in-cluster
+                  cluster:
+                    server: https://kubernetes.default.svc:443
+                    certificate-authority: /var/run/secrets/kubernetes.io/serviceaccount/ca.crt
+                users:
+                - name: theia
+                  user:
+                    tokenFile: /var/run/secrets/kubernetes.io/serviceaccount/token
+                contexts:
+                - name: in-cluster
+                  context:
+                    cluster: in-cluster
+                    user: theia
+                    namespace: default
+                current-context: in-cluster
+                EOF
+                  chmod 600 /home/coder/.kube/config
+                fi
+                if [ -d "/home/coder/GitProjects/home-ops" ] && [ ! -e "/home/coder/GitProjects/home-ops/kubeconfig" ]; then
+                  ln -sf /home/coder/.kube/config /home/coder/GitProjects/home-ops/kubeconfig
+                fi
+            env:
+              HOME: "/home/coder"
+
+        containers:
+          app:
+            image:
+              repository: ghcr.io/eclipse-theia/theia-ide/theia-ide
+              tag: "1.77.0@sha256:b6322ffbd98d199a116b2cb9d50a2f4f9321823413800042ebf09e92b8305bc0"
+              pullPolicy: IfNotPresent
+            args:
+              - /home/coder/GitProjects/home-ops.theia-workspace
+              - --hostname=0.0.0.0
+            env:
+              TZ: America/Los_Angeles
+              HOME: "/home/coder"
+              SHELL: "/home/coder/.local/bin/zsh"
+              SSH_AUTH_SOCK: ""
+              ATUIN_SYNC_ADDRESS: https://atuin.${SECRET_DOMAIN}
+              SOPS_AGE_KEY:
+                valueFrom:
+                  secretKeyRef:
+                    name: "theia-secret"
+                    key: "age.agekey"
+            envFrom:
+            - secretRef:
+                name: "{{ .Release.Name }}-secret-env"
+
+    service:
+      app:
+        controller: *app
+        ports:
+          http:
+            port: &port 3000
+      ssh:
+        enabled: true
+        primary: false
+        controller: *app
+        type: LoadBalancer
+        externalTrafficPolicy: Cluster
+        ipFamilyPolicy: PreferDualStack
+        ipFamilies:
+          - IPv4
+          - IPv6
+        annotations:
+          coredns.io/hostname: "theia-ssh.${SECRET_DOMAIN}"
+          lbipam.cilium.io/ips: "10.200.2.149,fd00:200:2::149"
+        ports:
+          http:
+            enabled: true
+            port: 22
+            targetPort: 2222
+            protocol: TCP
+          ssh2:
+            port: 22222
+
+    persistence:
+      config:
+        enabled: true
+        existingClaim: ${VOLSYNC_CLAIM}
+        globalMounts:
+        - subPath: "data"
+          path: "/home/coder"
+        - subPath: "ssh"
+          path: "/home/coder/.ssh"
+        - subPath: "ssh"
+          path: "/home/node/.ssh" # OpenSSH reads /etc/passwd home dir for UID 1000 (node)
+        - subPath: "nix-var"
+          path: "/nix/var"
+      misc:
+        # not backed up
+        enabled: true
+        existingClaim: ${VOLSYNC_CLAIM}-no-backup
+        globalMounts:
+        - subPath: "ignore"
+          path: "/home/coder/ignore"
+        - subPath: "brew"
+          path: "/home/linuxbrew"
+        - subPath: "nix"
+          path: "/nix/store"
+        - subPath: "cache"
+          path: "/home/coder/.cache"
+        - subPath: "local"
+          path: "/home/coder/.local"
+        - subPath: "go"
+          path: "/home/coder/go"
+      tmp:
+        enabled: true
+        type: emptyDir
+        medium: Memory
+        globalMounts:
+        - subPath: "tmp"
+          path: "/tmp"
+          readOnly: false
+      secrets:
+        enabled: true
+        type: secret
+        name: "theia-secret"
+        advancedMounts:
+          theia:
+            init-tools:
+            - path: "/var/run/secrets/theia"
+              readOnly: true
+      talos-admin:
+        enabled: true
+        type: secret
+        name: "talos"
+        defaultMode: 400
+        advancedMounts:
+          theia:
+            app:
+            - path: "/var/run/secrets/talos.dev"
+              readOnly: true
+            - path: "/home/coder/.talos"
+              readOnly: true
+      # CephFS folder mounts
+      backup-main-folder:
+        enabled: true
+        existingClaim: ceph-filesystem-${APP}-backups-main-folder
+        advancedMounts:
+          theia:
+            app:
+            - path: /mnt/unionfs/backup
+      music:
+        enabled: false
+        existingClaim: ceph-filesystem-${APP}-music
+        advancedMounts:
+          theia:
+            app:
+            - path: /mnt/unionfs/Media/Music/
+      movies:
+        enabled: false
+        existingClaim: ceph-filesystem-${APP}-movies
+        advancedMounts:
+          theia:
+            app:
+            - path: /mnt/unionfs/Media/Movies/
+      tv:
+        enabled: false
+        existingClaim: ceph-filesystem-${APP}-tv
+        advancedMounts:
+          theia:
+            app:
+            - path: /mnt/unionfs/Media/TV
+      media:
+        enabled: true
+        existingClaim: ceph-filesystem-${APP}-media
+        advancedMounts:
+          theia:
+            app:
+            - path: /mnt/unionfs/Media
+      downloads:
+        enabled: true
+        existingClaim: ceph-filesystem-${APP}-downloads
+        advancedMounts:
+          theia:
+            app:
+            - path: /mnt/unionfs/downloads
+
+    route:
+      app:
+        hostnames: [ "{{ .Release.Name }}.${SECRET_DOMAIN}" ]
+        parentRefs:
+        - name: envoy-internal
+          namespace: network
+          sectionName: https
+        rules:
+        - backendRefs:
+          - identifier: app
+            port: *port

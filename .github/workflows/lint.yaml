@@ -1,0 +1,355 @@
+---
+# yaml-language-server: $schema=https://json.schemastore.org/github-workflow.json
+name: "Security & Lint"
+
+on:
+  workflow_dispatch:
+  pull_request:
+    branches: ["main"]
+    paths:
+      - ".github/workflows/**"
+      - "scripts/**"
+      - ".shellcheckrc"
+      - ".renovaterc.json5"
+      - "ESPHomeConfigs/**"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+env:
+  # renovate: datasource=github-releases depName=koalaman/shellcheck
+  SHELLCHECK_VERSION: v0.12.0
+
+jobs:
+  changes:
+    name: Detect Changes
+    runs-on: ubuntu-latest
+    outputs:
+      workflows: ${{ steps.filter.outputs.workflows }}
+      scripts: ${{ steps.filter.outputs.scripts }}
+      renovate: ${{ steps.filter.outputs.renovate }}
+      esphome: ${{ steps.filter.outputs.esphome }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Detect changed paths
+        id: filter
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+        run: |
+          set -euo pipefail
+          if [[ "${EVENT_NAME}" == "workflow_dispatch" ]]; then
+            echo "workflows=true" >> "${GITHUB_OUTPUT}"
+            echo "scripts=true" >> "${GITHUB_OUTPUT}"
+            echo "renovate=true" >> "${GITHUB_OUTPUT}"
+            echo "esphome=true" >> "${GITHUB_OUTPUT}"
+            exit 0
+          fi
+
+          changed="$(git diff --name-only "${BASE_SHA}...HEAD")"
+          echo "Changed files:"
+          echo "${changed}"
+
+          check_path() {
+            local key="$1"
+            local pattern="$2"
+            if echo "${changed}" | grep -qE "${pattern}"; then
+              echo "${key}=true" >> "${GITHUB_OUTPUT}"
+            else
+              echo "${key}=false" >> "${GITHUB_OUTPUT}"
+            fi
+          }
+
+          check_path workflows '^\.github/workflows/'
+          check_path scripts '^(scripts/|\.shellcheckrc$|\.github/workflows/lint\.yaml$)'
+          check_path renovate '^(\.renovaterc\.json5$|\.github/workflows/lint\.yaml$)'
+          check_path esphome '^(ESPHomeConfigs/|\.github/workflows/lint\.yaml$)'
+
+  zizmor:
+    name: Workflow Security Audit (zizmor)
+    needs: changes
+    if: ${{ needs.changes.outputs.workflows == 'true' }}
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Run zizmor
+        uses: zizmorcore/zizmor-action@1b4550e929643b8b26a62303c6bd64814271a4f1 # v0.9.2
+        with:
+          advanced-security: false
+          annotations: true
+
+  shellcheck:
+    name: ShellCheck Scripts
+    needs: changes
+    if: ${{ needs.changes.outputs.scripts == 'true' }}
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Setup Mise
+        uses: jdx/mise-action@138657d3802327733c2c415677eb495ff96a46ca # v5.6.0
+        env:
+          GITHUB_TOKEN: "${{ secrets.GITHUB_TOKEN }}"
+        with:
+          cache: true
+          install: false
+
+      - name: Run ShellCheck
+        env:
+          MISE_GITHUB_TOKEN: "${{ secrets.GITHUB_TOKEN }}"
+        run: |
+          set -euo pipefail
+          mapfile -t files < <(find scripts -type f -name '*.sh' | sort)
+          if [[ "${#files[@]}" -eq 0 ]]; then
+            echo "No shell scripts found."
+            exit 0
+          fi
+          mise exec "aqua:koalaman/shellcheck@${SHELLCHECK_VERSION}" -- shellcheck "${files[@]}"
+
+  renovate-config:
+    name: Validate Renovate Config
+    needs: changes
+    if: ${{ needs.changes.outputs.renovate == 'true' }}
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Validate .renovaterc.json5
+        run: |
+          set -euo pipefail
+          npx --yes --package renovate -- renovate-config-validator --strict
+
+  esphome:
+    name: Validate & Compile ESPHome Configs
+    needs: changes
+    if: ${{ needs.changes.outputs.esphome == 'true' }}
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      pull-requests: write
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Cache PlatformIO & pip
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ~/.platformio
+            ~/.cache/pip
+          key: esphome-pio-${{ runner.os }}-${{ hashFiles('ESPHomeConfigs/*.yaml') }}
+          restore-keys: |
+            esphome-pio-${{ runner.os }}-
+
+      - name: Validate & Compile ESPHome YAML files
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+        run: |
+          set -euo pipefail
+          python3 -m pip install --quiet esphome
+
+          python3 - <<'PY'
+          import base64
+          import glob
+          import gzip
+          import os
+          import re
+          import subprocess
+          import sys
+
+          cfg_dir = "ESPHomeConfigs"
+          summary_path = "/tmp/esphome-summary.md"
+          dummy_key = base64.b64encode(os.urandom(32)).decode()
+          ansi_re = re.compile(r"\x1b\[[0-9;]*m")
+          ram_re = re.compile(r"RAM:\s+\[[^\]]+\]\s+([0-9.]+)%\s+\(used\s+(\d+)\s+bytes\s+from\s+(\d+)\s+bytes\)")
+          flash_re = re.compile(r"Flash:\s+\[[^\]]+\]\s+([0-9.]+)%\s+\(used\s+(\d+)\s+bytes\s+from\s+(\d+)\s+bytes\)")
+
+          def placeholder_value(name: str) -> str:
+              if "encryption" in name:
+                  return dummy_key
+              if "domain" in name:
+                  return ".local"
+              if "delay" in name or "time" in name:
+                  return "0s"
+              if "power" in name:
+                  return "0.1"
+              if "gamma" in name:
+                  return "1.0"
+              return "ci-placeholder"
+
+          configs = sorted(
+              p for p in glob.glob(os.path.join(cfg_dir, "*.yaml"))
+              if os.path.basename(p) != "secrets.yaml"
+              and not os.path.basename(p).startswith("_ci_")
+          )
+
+          event_name = os.environ.get("EVENT_NAME", "")
+          base_sha = os.environ.get("BASE_SHA", "")
+          changed_configs = set(configs)
+          if event_name == "pull_request" and base_sha:
+              diff_out = subprocess.check_output(
+                  ["git", "diff", "--name-only", f"{base_sha}...HEAD"],
+                  text=True,
+              )
+              pr_esphome = {
+                  line.strip()
+                  for line in diff_out.splitlines()
+                  if line.strip().startswith(f"{cfg_dir}/") and line.strip().endswith(".yaml")
+              }
+              if pr_esphome:
+                  changed_configs = pr_esphome
+
+          secrets_path = os.path.join(cfg_dir, "secrets.yaml")
+          temp_files = [secrets_path]
+          rows = []
+          failed = False
+
+          try:
+              # Generate placeholder secrets.yaml for any !secret references
+              secret_keys = set()
+              for cfg in configs:
+                  with open(cfg, encoding="utf-8") as fh:
+                      secret_keys.update(re.findall(r"!secret\s+([a-zA-Z0-9_-]+)", fh.read()))
+
+              with open(secrets_path, "w", encoding="utf-8") as fh:
+                  for key in sorted(secret_keys):
+                      fh.write(f'{key}: "{placeholder_value(key)}"\n')
+
+              for cfg in configs:
+                  base = os.path.basename(cfg)
+                  with open(cfg, encoding="utf-8") as fh:
+                      text = fh.read()
+
+                  subs = sorted(set(re.findall(r"\$\{([a-zA-Z0-9_]+)\}", text)))
+                  has_esphome = bool(re.search(r"^esphome:", text, re.MULTILINE))
+                  device_slug = "ci-placeholder"
+
+                  if subs or not has_esphome:
+                      # Package file: wrap with placeholder substitutions / esphome block
+                      target = os.path.join(cfg_dir, f"_ci_{base}")
+                      temp_files.append(target)
+                      lines = []
+                      if subs:
+                          lines.append("substitutions:")
+                          for var in subs:
+                              lines.append(f'  {var}: "{placeholder_value(var)}"')
+                      if not has_esphome:
+                          lines.append("esphome:")
+                          lines.append(f'  name: "{device_slug}"')
+                      lines.append("packages:")
+                      lines.append(f"  target: !include {base}")
+                      with open(target, "w", encoding="utf-8") as fh:
+                          fh.write("\n".join(lines) + "\n")
+                  else:
+                      target = cfg
+
+                  print(f"Validating {cfg}...", flush=True)
+                  result = subprocess.run(
+                      ["esphome", "config", target],
+                      stdout=subprocess.DEVNULL,
+                      check=False,
+                  )
+                  if result.returncode != 0:
+                      failed = True
+                      rows.append((cfg, "❌ Fail", "⏭️ Skipped", "—", "—", "—"))
+                      continue
+
+                  if cfg not in changed_configs:
+                      rows.append((cfg, "✅ Pass", "⏭️ Unchanged", "—", "—", "—"))
+                      continue
+
+                  print(f"Compiling {cfg}...", flush=True)
+                  compile_res = subprocess.run(
+                      ["esphome", "compile", target],
+                      stdout=subprocess.PIPE,
+                      stderr=subprocess.STDOUT,
+                      text=True,
+                      check=False,
+                  )
+                  print(compile_res.stdout, end="", flush=True)
+                  clean_out = ansi_re.sub("", compile_res.stdout)
+
+                  if compile_res.returncode != 0:
+                      failed = True
+                      rows.append((cfg, "✅ Pass", "❌ Fail", "—", "—", "—"))
+                      continue
+
+                  ram_str = "—"
+                  flash_str = "—"
+                  ota_str = "—"
+
+                  ram_m = ram_re.search(clean_out)
+                  if ram_m:
+                      ram_str = f"`{ram_m.group(1)}%` ({int(ram_m.group(2)):,} / {int(ram_m.group(3)):,} B)"
+
+                  flash_m = flash_re.search(clean_out)
+                  if flash_m:
+                      flash_str = f"`{flash_m.group(1)}%` ({int(flash_m.group(2)):,} / {int(flash_m.group(3)):,} B)"
+
+                  bin_candidates = glob.glob(
+                      os.path.join(cfg_dir, ".esphome", "build", "*", ".pioenvs", "*", "firmware.bin")
+                  )
+                  if bin_candidates:
+                      latest_bin = max(bin_candidates, key=os.path.getmtime)
+                      with open(latest_bin, "rb") as bfh:
+                          gz_bytes = len(gzip.compress(bfh.read(), compresslevel=9))
+                      ota_str = f"`{gz_bytes / 1024:.1f} KB`"
+
+                  rows.append((cfg, "✅ Pass", "✅ Pass", ram_str, flash_str, ota_str))
+          finally:
+              for path in temp_files:
+                  if os.path.exists(path):
+                      os.remove(path)
+
+              md_lines = [
+                  "### ESPHome Validation & Compile Summary",
+                  "",
+                  "| Config | Validate | Compile | RAM | Flash | Gzip OTA |",
+                  "| --- | --- | --- | --- | --- | --- |",
+              ]
+              for cfg, val_s, cmp_s, ram_s, fl_s, ota_s in rows:
+                  md_lines.append(f"| `{cfg}` | {val_s} | {cmp_s} | {ram_s} | {fl_s} | {ota_s} |")
+              md = "\n".join(md_lines) + "\n"
+
+              with open(summary_path, "w", encoding="utf-8") as sfh:
+                  sfh.write(md)
+
+              step_summary = os.environ.get("GITHUB_STEP_SUMMARY")
+              if step_summary:
+                  with open(step_summary, "a", encoding="utf-8") as gfh:
+                      gfh.write(md)
+
+          if failed:
+              sys.exit(1)
+          PY
+
+      - name: Post ESPHome Compile Summary PR Comment
+        if: ${{ always() && github.event_name == 'pull_request' }}
+        continue-on-error: true
+        uses: mshick/add-pr-comment@ec328af66588ab8f77cdeb2c264f14aba45bbf59 # v3.12
+        with:
+          message-id: "esphome-compile-summary"
+          message-path: /tmp/esphome-summary.md

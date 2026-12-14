@@ -4,7 +4,11 @@
   color: "0e8a16"
 - name: area/docs
   color: "0e8a16"
+- name: area/esphome
+  color: "0e8a16"
 - name: area/github
+  color: "0e8a16"
+- name: area/home-assistant
   color: "0e8a16"
 - name: area/kubernetes
   color: "0e8a16"

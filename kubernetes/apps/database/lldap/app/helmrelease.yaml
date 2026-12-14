@@ -10,21 +10,6 @@ spec:
     kind: OCIRepository
     name: app-template
   maxHistory: 3
-  install:
-    createNamespace: true
-    remediation:
-      retries: 3
-  upgrade:
-    crds: CreateReplace
-    cleanupOnFail: true
-    remediation:
-      retries: 3
-      strategy: uninstall
-  rollback:
-    recreate: true
-    cleanupOnFail: true
-  uninstall:
-    keepHistory: false
   values:
     controllers:
       lldap:
@@ -35,12 +20,14 @@ spec:
           app:
             image:
               repository: ghcr.io/lldap/lldap
-              tag: v0.6.3
+              tag: v0.6.4
               pullPolicy: IfNotPresent
             env:
               TZ: America/Los_Angeles
+              LLDAP_HTTP_HOST: "::"
               LLDAP_HTTP_PORT: &port 80
               LLDAP_HTTP_URL: "https://lldap-ui.${SECRET_DOMAIN}"
+              LLDAP_LDAP_HOST: "::"
               LLDAP_LDAP_PORT: &ldapPort 389
               LLDAP_LDAP_BASE_DN: dc=elcarpenter,dc=com
               LLDAP_IGNORED_USER_ATTRIBUTES: "[ enable, expire, comment, keys ]"
@@ -70,9 +57,13 @@ spec:
       app:
         controller: *app
         type: LoadBalancer
+        ipFamilyPolicy: PreferDualStack
+        ipFamilies:
+          - IPv4
+          - IPv6
         annotations:
-          io.cilium/lb-ipam-ips: ${LB_LLDAP}
-          external-dns.alpha.kubernetes.io/hostname: lldap.${SECRET_DOMAIN}
+          lbipam.cilium.io/ips: "10.200.2.144,fd00:200:2::144"
+          external-dns.kubernetes.io/hostname: lldap.${SECRET_DOMAIN}
         ports:
           http:
             port: *port
