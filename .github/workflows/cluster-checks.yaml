@@ -135,6 +135,8 @@ jobs:
             patch_args+=(--patch "@${p}")
           done
           for cfg in "${configs[@]}"; do
+            # Preserve legacy Talos <= v1.13 secretbox key name ("key2") + identity fallback for upgraded clusters.
+            yq -i '(select(.kind == "KubeEtcdEncryptionConfig")) |= (.config.resources[0].providers[0].secretbox.keys[0].name = "key2" | .config.resources[0].providers = [.config.resources[0].providers[0], {"identity": {}}])' "${cfg}"
             if [[ "${#patch_args[@]}" -gt 0 ]]; then
               mise exec "aqua:siderolabs/talos@${talos_version}" -- talosctl machineconfig patch "${cfg}" "${patch_args[@]}" --output "${cfg}"
             fi
