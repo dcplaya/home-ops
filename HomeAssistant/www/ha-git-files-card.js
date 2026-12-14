@@ -1215,7 +1215,9 @@ class HaGitFilesCard extends HTMLElement {
   }
 }
 
-customElements.define("ha-git-files-card", HaGitFilesCard);
+if (!customElements.get("ha-git-files-card")) {
+  customElements.define("ha-git-files-card", HaGitFilesCard);
+}
 
 class HaGitBranchCard extends HTMLElement {
   constructor() {
@@ -1238,7 +1240,7 @@ class HaGitBranchCard extends HTMLElement {
       activity_entity: "sensor.ha_git_activity",
       title: "Target Branch",
       max_height: 220,
-      ...config,
+      ...(config || {}),
     };
     this._ensureBuilt();
     this._syncUI();
@@ -1269,7 +1271,7 @@ class HaGitBranchCard extends HTMLElement {
       }
       this._lastCurrentBranch = branch;
     }
-    const sig = `${branch}|${branches.length}|${branches.slice(0, 5).join(",")}|${running}`;
+    const sig = `${branch}|${branches.join("\n")}|${running}`;
     if (sig !== this._lastSig) {
       this._lastSig = sig;
       this._syncUI();
@@ -1741,16 +1743,22 @@ class HaGitBranchCard extends HTMLElement {
   }
 }
 
-customElements.define("ha-git-branch-card", HaGitBranchCard);
+if (!customElements.get("ha-git-branch-card")) {
+  customElements.define("ha-git-branch-card", HaGitBranchCard);
+}
 
 window.customCards = window.customCards || [];
-window.customCards.push({
-  type: "ha-git-files-card",
-  name: "HA Git Files Checkbox Card",
-  description: "Multi-select checkbox file picker with Select All, folders, and Commit & Push.",
-});
-window.customCards.push({
-  type: "ha-git-branch-card",
-  name: "HA Git Branch Picker Card",
-  description: "Searchable and typeable Git branch combobox with Pull and Switch actions.",
-});
+if (!window.customCards.some((c) => c.type === "ha-git-files-card")) {
+  window.customCards.push({
+    type: "ha-git-files-card",
+    name: "HA Git Files Checkbox Card",
+    description: "Multi-select checkbox file picker with Select All, folders, and Commit & Push.",
+  });
+}
+if (!window.customCards.some((c) => c.type === "ha-git-branch-card")) {
+  window.customCards.push({
+    type: "ha-git-branch-card",
+    name: "HA Git Branch Picker Card",
+    description: "Searchable and typeable Git branch combobox with Pull and Switch actions.",
+  });
+}

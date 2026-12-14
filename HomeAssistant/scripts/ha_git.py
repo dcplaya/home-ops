@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import argparse
 import datetime
+import hashlib
 import json
 import os
 import re
@@ -735,6 +736,7 @@ def import_ui_dashboards(
 
     # Re-export so repo working tree stays cleanly aligned with live .storage
     export_ui_dashboards(config_root, repo_subdir)
+    bumped_resources = refresh_lovelace_resource_versions(config_root)
 
     if errors:
         return False, "Dashboard import errors:\n  - " + "\n  - ".join(errors)
@@ -751,9 +753,135 @@ def import_ui_dashboards(
         parts.append(
             f"Skipped (not registered in .storage/): {', '.join(skipped_missing)}."
         )
+    if bumped_resources:
+        parts.append(
+            f"Updated Lovelace resource cache-buster for {', '.join(bumped_resources)} (restart HA to apply)."
+        )
     if not parts:
         parts.append("No dashboards were updated.")
     return True, " ".join(parts)
+
+
+def refresh_lovelace_resource_versions(config_root: Path) -> List[str]:
+    """
+    Update `?v=<sha8>` cache-busting query params in `<config_root>/.storage/lovelace_resources`
+    for allow-listed `www/*.js` files synced from Git so browsers and HA Companion apps
+    fetch updated custom cards instead of serving stale cached JS.
+
+    Safety guarantees:
+    - Only updates `.storage/lovelace_resources` if it already exists as a regular non-symlink file.
+    - Only modifies items whose URL path maps strictly to `/local/<file>` for allow-listed `www/` files.
+    - Preserves all other resources, query params, and the `.storage` envelope.
+    - Writes atomically via temp file + `os.replace`.
+    """
+    storage_dir = config_root / ".storage"
+    res_file = storage_dir / "lovelace_resources"
+    if not res_file.is_file() or res_file.is_symlink():
+        return []
+
+    allowed_www: Dict[str, str] = {}
+    for rel in sorted(ALLOWED_ROOT_FILES):
+        if not rel.startswith("www/"):
+            continue
+        fname = rel[len("www/") :]
+        if "/" in fname or not fname:
+            continue
+        local_file = config_root / "www" / fname
+        if not local_file.is_file() or local_file.is_symlink():
+            continue
+        try:
+            digest = hashlib.sha256(local_file.read_bytes()).hexdigest()[:8]
+        except OSError:
+            continue
+        allowed_www[f"/local/{fname}"] = digest
+
+    if not allowed_www:
+        return []
+
+    try:
+        envelope = json.loads(res_file.read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError):
+        return []
+
+    if not isinstance(envelope, dict):
+        return []
+    data = envelope.get("data")
+    if not isinstance(data, dict):
+        return []
+    items = data.get("items")
+    if not isinstance(items, list):
+        return []
+
+    updated_files: List[str] = []
+    changed = False
+    new_items: List[object] = []
+
+    for item in items:
+        if not isinstance(item, dict) or not isinstance(item.get("url"), str):
+            new_items.append(item)
+            continue
+        raw_url = item["url"]
+        parsed = urllib.parse.urlsplit(raw_url)
+        if parsed.scheme or parsed.netloc or parsed.path not in allowed_www:
+            new_items.append(item)
+            continue
+
+        digest = allowed_www[parsed.path]
+        q_pairs = urllib.parse.parse_qsl(parsed.query, keep_blank_values=True)
+        new_q: List[Tuple[str, str]] = []
+        replaced_v = False
+        for k, v in q_pairs:
+            if k == "v":
+                if not replaced_v:
+                    new_q.append(("v", digest))
+                    replaced_v = True
+            else:
+                new_q.append((k, v))
+        if not replaced_v:
+            new_q.append(("v", digest))
+
+        new_url = urllib.parse.urlunsplit(
+            (
+                parsed.scheme,
+                parsed.netloc,
+                parsed.path,
+                urllib.parse.urlencode(new_q),
+                parsed.fragment,
+            )
+        )
+        if new_url != raw_url:
+            item_copy = dict(item)
+            item_copy["url"] = new_url
+            new_items.append(item_copy)
+            changed = True
+            fname = parsed.path[len("/local/") :]
+            if fname not in updated_files:
+                updated_files.append(fname)
+        else:
+            new_items.append(item)
+
+    if not changed:
+        return []
+
+    new_envelope = dict(envelope)
+    new_data = dict(data)
+    new_data["items"] = new_items
+    new_envelope["data"] = new_data
+
+    payload = json.dumps(new_envelope, indent=2, ensure_ascii=False) + "\n"
+    tmp_path = storage_dir / ".lovelace_resources.ha_git.tmp"
+    try:
+        tmp_path.write_text(payload, encoding="utf-8")
+        os.replace(tmp_path, res_file)
+    except OSError:
+        if tmp_path.exists():
+            try:
+                tmp_path.unlink()
+            except OSError:
+                pass
+        return []
+
+    return updated_files
 
 
 def restore_dashboard_backups(config_root: Path) -> List[str]:
@@ -897,14 +1025,20 @@ def handle_pull(target_branch: str) -> Dict:
     repo_subdir = REPO_DIR / SUBDIR
     if repo_subdir.exists():
         sync_dir(repo_subdir, CONFIG_DIR)
+    bumped_resources = refresh_lovelace_resource_versions(CONFIG_DIR)
     export_ui_dashboards(CONFIG_DIR, repo_subdir)
 
     out = (pull_res.stdout or pull_res.stderr or "Pulled successfully.").strip()
+    res_note = (
+        f"\nBumped Lovelace resource cache-buster for {', '.join(bumped_resources)} (restart HA to apply)."
+        if bumped_resources
+        else ""
+    )
     return get_status_snapshot(
         "pull",
         True,
         f"Pulled '{branch}' and synced {SUBDIR}/ -> /config.\n{out}\n"
-        f"(Saved pre-pull rollback snapshot; live .storage dashboards preserved.)",
+        f"(Saved pre-pull rollback snapshot; live .storage dashboards preserved.){res_note}",
     )
 
 
@@ -932,11 +1066,17 @@ def handle_checkout(target_branch: str) -> Dict:
     repo_subdir = REPO_DIR / SUBDIR
     if repo_subdir.exists():
         sync_dir(repo_subdir, CONFIG_DIR)
+    bumped_resources = refresh_lovelace_resource_versions(CONFIG_DIR)
     export_ui_dashboards(CONFIG_DIR, repo_subdir)
+    res_note = (
+        f" Bumped Lovelace resource cache-buster for {', '.join(bumped_resources)} (restart HA to apply)."
+        if bumped_resources
+        else ""
+    )
     return get_status_snapshot(
         "checkout",
         True,
-        f"{msg} Synced {SUBDIR}/ -> /config (saved pre-pull rollback snapshot).",
+        f"{msg} Synced {SUBDIR}/ -> /config (saved pre-pull rollback snapshot).{res_note}",
     )
 
 
@@ -1162,6 +1302,7 @@ def handle_stash() -> Dict:
         return get_status_snapshot("stash", False, f"git stash failed: {(res.stderr or res.stdout).strip()}")
 
     sync_dir(REPO_DIR / SUBDIR, CONFIG_DIR)
+    refresh_lovelace_resource_versions(CONFIG_DIR)
     export_ui_dashboards(CONFIG_DIR, REPO_DIR / SUBDIR)
     return get_status_snapshot(
         "stash",
@@ -1186,6 +1327,7 @@ def handle_stash_pop() -> Dict:
             "stash_pop", False, f"git stash pop failed:\n{(res.stderr or res.stdout).strip()}"
         )
     sync_dir(REPO_DIR / SUBDIR, CONFIG_DIR)
+    refresh_lovelace_resource_versions(CONFIG_DIR)
     export_ui_dashboards(CONFIG_DIR, REPO_DIR / SUBDIR)
     return get_status_snapshot(
         "stash_pop", True, "Popped latest stash and applied files to /config."
@@ -1198,6 +1340,7 @@ def handle_discard() -> Dict:
     repo_subdir = REPO_DIR / SUBDIR
     if repo_subdir.exists():
         sync_dir(repo_subdir, CONFIG_DIR)
+    refresh_lovelace_resource_versions(CONFIG_DIR)
     export_ui_dashboards(CONFIG_DIR, repo_subdir)
     return get_status_snapshot(
         "discard", True, f"Discarded uncommitted local YAML changes and restored HEAD into /config."
@@ -1220,6 +1363,7 @@ def handle_rollback() -> Dict:
         sync_dir(PRE_PULL_DIR, CONFIG_DIR)
         sync_dir(PRE_PULL_DIR, REPO_DIR / SUBDIR)
         restored_from.append("local pre-pull file snapshot")
+    refresh_lovelace_resource_versions(CONFIG_DIR)
     restored_dashes = restore_dashboard_backups(CONFIG_DIR)
     if restored_dashes:
         restored_from.append(f".storage dashboards ({', '.join(restored_dashes)})")
