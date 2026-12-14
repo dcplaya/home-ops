@@ -16,6 +16,10 @@ resources:
 - ./pvc.yaml
 - ./helmrelease.yaml
 - ./backendtrafficpolicy.yaml
+configMapGenerator:
+- name: theia-mise-config
+  files:
+  - mise.toml=./resources/mise.toml
 generatorOptions:
   disableNameSuffixHash: true
   annotations:
