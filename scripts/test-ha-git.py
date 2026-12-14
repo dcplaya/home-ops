@@ -306,6 +306,18 @@ class TestHaGitSafety(unittest.TestCase):
             with self.subTest(invalid=invalid):
                 self.assertIsNotNone(ha_git.validate_branch_name(invalid))
 
+    def test_normalize_branch_name(self) -> None:
+        cases = {
+            "  feat/ha-updates  ": "feat/ha-updates",
+            "origin/feat/ha-updates": "feat/ha-updates",
+            "refs/heads/main": "main",
+            "refs/remotes/origin/fix/foo-1": "fix/foo-1",
+            "main": "main",
+        }
+        for raw, expected in cases.items():
+            with self.subTest(raw=raw):
+                self.assertEqual(ha_git.normalize_branch_name(raw), expected)
+
     def test_import_ui_dashboards_reads_head_preserves_envelope_and_rolls_back(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)

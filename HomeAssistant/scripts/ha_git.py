@@ -355,6 +355,15 @@ def parse_porcelain_changes() -> Tuple[List[str], List[str], List[str], List[str
     return all_lines, sorted(set(staged)), sorted(set(unstaged)), picker_options
 
 
+def normalize_branch_name(name: str) -> str:
+    cleaned = name.strip()
+    for prefix in ("refs/remotes/origin/", "refs/heads/", "origin/"):
+        if cleaned.startswith(prefix):
+            cleaned = cleaned[len(prefix) :]
+            break
+    return cleaned.strip()
+
+
 def validate_branch_name(name: str) -> Optional[str]:
     if not name:
         return "Branch name cannot be empty."
@@ -798,6 +807,7 @@ def create_pre_pull_snapshot() -> None:
 
 
 def checkout_branch(target: str) -> Tuple[bool, str]:
+    target = normalize_branch_name(target)
     err = validate_branch_name(target)
     if err:
         return False, err
@@ -864,7 +874,7 @@ def handle_pull(target_branch: str) -> Dict:
         )
 
     cur_branch = run_git(["rev-parse", "--abbrev-ref", "HEAD"]).stdout.strip()
-    branch = target_branch or cur_branch
+    branch = normalize_branch_name(target_branch) if target_branch else cur_branch
 
     create_pre_pull_snapshot()
 
@@ -899,6 +909,7 @@ def handle_pull(target_branch: str) -> Dict:
 
 
 def handle_checkout(target_branch: str) -> Dict:
+    target_branch = normalize_branch_name(target_branch)
     if not target_branch:
         return get_status_snapshot("checkout", False, "No target branch specified.")
     changes = has_local_changes(include_dashboards=False)
