@@ -51,7 +51,7 @@ jobs:
           echo "Changed files:"
           echo "${changed}"
 
-          if echo "${changed}" | grep -qE '^talos/'; then
+          if echo "${changed}" | grep -qE '^(talos/|\.taskfiles/talos/|\.github/workflows/cluster-checks\.yaml$)'; then
             echo "talos=true" >> "${GITHUB_OUTPUT}"
           else
             echo "talos=false" >> "${GITHUB_OUTPUT}"
@@ -104,11 +104,15 @@ jobs:
           GITHUB_TOKEN: "${{ secrets.GITHUB_TOKEN }}"
         with:
           cache: true
-          install_args: aqua:budimanjojo/talhelper aqua:siderolabs/talos
+          install_args: aqua:budimanjojo/talhelper aqua:mikefarah/yq
 
       - name: Generate and validate Talos machine configs
+        env:
+          MISE_GITHUB_TOKEN: "${{ secrets.GITHUB_TOKEN }}"
         run: |
           set -euo pipefail
+          talos_version="$(yq -r '.talosVersion' talos/talenv.yaml)"
+          talos_version="${talos_version#v}"
           mkdir -p /tmp/talos-out
           talhelper gensecret > /tmp/ci-talsecret.yaml
           (
@@ -126,8 +130,8 @@ jobs:
             exit 1
           fi
           for cfg in "${configs[@]}"; do
-            echo "Validating $(basename "${cfg}")..."
-            talosctl validate --config "${cfg}" --mode metal --strict
+            echo "Validating $(basename "${cfg}") against Talos v${talos_version}..."
+            mise exec "aqua:siderolabs/talos@${talos_version}" -- talosctl validate --config "${cfg}" --mode metal --strict
           done
 
   verify-images:
