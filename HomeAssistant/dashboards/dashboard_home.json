@@ -340,6 +340,12 @@
             {
               "cards": [
                 {
+                  "button_action": {
+                    "tap_action": {
+                      "action": "navigate",
+                      "navigation_path": "#guestMode"
+                    }
+                  },
                   "button_type": "switch",
                   "card_layout": "normal",
                   "card_type": "button",
@@ -349,7 +355,8 @@
                   "show_state": true,
                   "styles": ".bubble-button-card-container {\n  background: ${hass.states['input_boolean.guest_mode']?.state === 'on' ? 'rgba(245, 158, 11, 0.22)' : ''} !important;\n  box-shadow: ${hass.states['input_boolean.guest_mode']?.state === 'on' ? 'inset 0 0 0 1.5px rgba(251, 191, 36, 0.9)' : 'none'} !important;\n}\n.bubble-icon {\n  color: ${hass.states['input_boolean.guest_mode']?.state === 'on' ? '#fbbf24' : ''} !important;\n}\n",
                   "tap_action": {
-                    "action": "toggle"
+                    "action": "navigate",
+                    "navigation_path": "#guestMode"
                   },
                   "type": "custom:bubble-card"
                 },
@@ -372,14 +379,36 @@
             },
             {
               "card": {
+                "button_action": {
+                  "tap_action": {
+                    "action": "navigate",
+                    "navigation_path": "#guestMode"
+                  }
+                },
                 "button_type": "name",
                 "card_type": "button",
                 "icon": "mdi:shield-home-outline",
                 "name": "Guest Mode active — away lights, garage close, vacuum & Eco paused",
                 "show_state": false,
                 "styles": ".bubble-button-card-container {\n  background: rgba(245, 158, 11, 0.14) !important;\n  box-shadow: inset 0 0 0 1px rgba(251, 191, 36, 0.55) !important;\n  min-height: 36px !important;\n}\n.bubble-name {\n  font-size: 12px !important;\n  white-space: normal !important;\n  line-height: 1.3 !important;\n}\n.bubble-icon {\n  color: #fbbf24 !important;\n}\n",
+                "sub_button": [
+                  {
+                    "entity": "water_heater.water_heater",
+                    "icon": "mdi:water-boiler",
+                    "name": "Water Heater",
+                    "show_background": true,
+                    "show_icon": true,
+                    "show_name": false,
+                    "show_state": true,
+                    "tap_action": {
+                      "action": "navigate",
+                      "navigation_path": "#guestMode"
+                    }
+                  }
+                ],
                 "tap_action": {
-                  "action": "none"
+                  "action": "navigate",
+                  "navigation_path": "#guestMode"
                 },
                 "type": "custom:bubble-card"
               },
@@ -1052,12 +1081,18 @@
                         "type": "markdown"
                       },
                       {
+                        "button_action": {
+                          "tap_action": {
+                            "action": "perform-action",
+                            "perform_action": "script.silence_washer_alarm"
+                          }
+                        },
                         "button_type": "name",
                         "card_layout": "large",
                         "card_type": "button",
                         "icon": "mdi:bell-off",
                         "name": "Silence Washer Alarm",
-                        "styles": ".bubble-button-card-container {\n  background: rgba(245, 158, 11, 0.30) !important;\n  border: 1.5px solid rgba(251, 191, 36, 0.95) !important;\n}\n",
+                        "styles": ".bubble-button-card-container {\n  width: 100% !important;\n  cursor: pointer !important;\n  background: rgba(245, 158, 11, 0.30) !important;\n  border: 1.5px solid rgba(251, 191, 36, 0.95) !important;\n}\n",
                         "tap_action": {
                           "action": "perform-action",
                           "perform_action": "script.silence_washer_alarm"
@@ -1065,11 +1100,18 @@
                         "type": "custom:bubble-card"
                       },
                       {
+                        "button_action": {
+                          "tap_action": {
+                            "action": "navigate",
+                            "navigation_path": "#"
+                          }
+                        },
                         "button_type": "name",
-                        "card_layout": "normal",
+                        "card_layout": "large",
                         "card_type": "button",
                         "icon": "mdi:close",
                         "name": "Keep Alarm On (Close)",
+                        "styles": ".bubble-button-card-container {\n  width: 100% !important;\n  cursor: pointer !important;\n}\n",
                         "tap_action": {
                           "action": "navigate",
                           "navigation_path": "#"
@@ -1101,11 +1143,18 @@
                         "type": "markdown"
                       },
                       {
+                        "button_action": {
+                          "tap_action": {
+                            "action": "navigate",
+                            "navigation_path": "#"
+                          }
+                        },
                         "button_type": "name",
-                        "card_layout": "normal",
+                        "card_layout": "large",
                         "card_type": "button",
                         "icon": "mdi:close",
                         "name": "Close",
+                        "styles": ".bubble-button-card-container {\n  width: 100% !important;\n  cursor: pointer !important;\n}\n",
                         "tap_action": {
                           "action": "navigate",
                           "navigation_path": "#"
@@ -1167,12 +1216,18 @@
                         "type": "markdown"
                       },
                       {
+                        "button_action": {
+                          "tap_action": {
+                            "action": "perform-action",
+                            "perform_action": "script.silence_dryer_alarm"
+                          }
+                        },
                         "button_type": "name",
                         "card_layout": "large",
                         "card_type": "button",
                         "icon": "mdi:bell-off",
                         "name": "Silence Dryer Alarm",
-                        "styles": ".bubble-button-card-container {\n  background: rgba(245, 158, 11, 0.30) !important;\n  border: 1.5px solid rgba(251, 191, 36, 0.95) !important;\n}\n",
+                        "styles": ".bubble-button-card-container {\n  width: 100% !important;\n  cursor: pointer !important;\n  background: rgba(245, 158, 11, 0.30) !important;\n  border: 1.5px solid rgba(251, 191, 36, 0.95) !important;\n}\n",
                         "tap_action": {
                           "action": "perform-action",
                           "perform_action": "script.silence_dryer_alarm"
@@ -1180,11 +1235,18 @@
                         "type": "custom:bubble-card"
                       },
                       {
+                        "button_action": {
+                          "tap_action": {
+                            "action": "navigate",
+                            "navigation_path": "#"
+                          }
+                        },
                         "button_type": "name",
-                        "card_layout": "normal",
+                        "card_layout": "large",
                         "card_type": "button",
                         "icon": "mdi:close",
                         "name": "Keep Alarm On (Close)",
+                        "styles": ".bubble-button-card-container {\n  width: 100% !important;\n  cursor: pointer !important;\n}\n",
                         "tap_action": {
                           "action": "navigate",
                           "navigation_path": "#"
@@ -1216,11 +1278,18 @@
                         "type": "markdown"
                       },
                       {
+                        "button_action": {
+                          "tap_action": {
+                            "action": "navigate",
+                            "navigation_path": "#"
+                          }
+                        },
                         "button_type": "name",
-                        "card_layout": "normal",
+                        "card_layout": "large",
                         "card_type": "button",
                         "icon": "mdi:close",
                         "name": "Close",
+                        "styles": ".bubble-button-card-container {\n  width: 100% !important;\n  cursor: pointer !important;\n}\n",
                         "tap_action": {
                           "action": "navigate",
                           "navigation_path": "#"
@@ -1268,6 +1337,286 @@
               "show_attribute": false,
               "show_last_changed": true,
               "show_state": false,
+              "styles": ".pop-up {\n  padding-bottom: 120px !important;\n}\n",
+              "type": "custom:bubble-card"
+            },
+            {
+              "card_type": "pop-up",
+              "cards": [
+                {
+                  "card": {
+                    "cards": [
+                      {
+                        "content": "{%- set wh = states('water_heater.water_heater') -%}\n{%- set wh_label = {'heat_pump': 'Heat Pump Only', 'eco': 'Eco / Energy Saver', 'high_demand': 'High Demand', 'electric': 'Electric Only', 'off': 'Off'}.get(wh, wh | replace('_', ' ') | title) -%}\n<ha-alert alert-type=\"info\" title=\"Enable Guest Mode &amp; Hot Water Heater\">\nWould you like to switch the hot water heater to <b>Eco / Energy Saver</b> mode (uses heat pump with electric element assist during heavy draw) while guests are visiting?<br><br>\n<b>Current mode:</b> {{ wh_label }}<br>\n<i>When Guest Mode is turned off, the water heater will automatically revert to <b>Heat Pump Only</b>.</i>\n</ha-alert>\n",
+                        "type": "markdown"
+                      },
+                      {
+                        "button_action": {
+                          "tap_action": {
+                            "action": "perform-action",
+                            "perform_action": "script.guest_mode_enable_with_eco_water_heater"
+                          }
+                        },
+                        "button_type": "name",
+                        "card_layout": "large",
+                        "card_type": "button",
+                        "icon": "mdi:water-boiler",
+                        "name": "Enable Guest Mode + Eco / Energy Saver",
+                        "styles": ".bubble-button-card-container {\n  width: 100% !important;\n  cursor: pointer !important;\n  background: rgba(245, 158, 11, 0.30) !important;\n  border: 1.5px solid rgba(251, 191, 36, 0.95) !important;\n}\n",
+                        "tap_action": {
+                          "action": "perform-action",
+                          "perform_action": "script.guest_mode_enable_with_eco_water_heater"
+                        },
+                        "type": "custom:bubble-card"
+                      },
+                      {
+                        "button_action": {
+                          "tap_action": {
+                            "action": "perform-action",
+                            "perform_action": "script.guest_mode_enable_only"
+                          }
+                        },
+                        "button_type": "name",
+                        "card_layout": "large",
+                        "card_type": "button",
+                        "icon": "mdi:account-group",
+                        "name": "Enable Guest Mode (Keep Current Mode)",
+                        "styles": ".bubble-button-card-container {\n  width: 100% !important;\n  cursor: pointer !important;\n}\n",
+                        "tap_action": {
+                          "action": "perform-action",
+                          "perform_action": "script.guest_mode_enable_only"
+                        },
+                        "type": "custom:bubble-card"
+                      },
+                      {
+                        "button_action": {
+                          "tap_action": {
+                            "action": "navigate",
+                            "navigation_path": "#"
+                          }
+                        },
+                        "button_type": "name",
+                        "card_layout": "large",
+                        "card_type": "button",
+                        "icon": "mdi:close",
+                        "name": "Cancel",
+                        "styles": ".bubble-button-card-container {\n  width: 100% !important;\n  cursor: pointer !important;\n}\n",
+                        "tap_action": {
+                          "action": "navigate",
+                          "navigation_path": "#"
+                        },
+                        "type": "custom:bubble-card"
+                      }
+                    ],
+                    "type": "vertical-stack"
+                  },
+                  "conditions": [
+                    {
+                      "condition": "state",
+                      "entity": "input_boolean.guest_mode",
+                      "state": "off"
+                    },
+                    {
+                      "condition": "state",
+                      "entity": "water_heater.water_heater",
+                      "state_not": "eco"
+                    }
+                  ],
+                  "type": "conditional"
+                },
+                {
+                  "card": {
+                    "cards": [
+                      {
+                        "content": "<ha-alert alert-type=\"info\" title=\"Enable Guest Mode\">\nThe hot water heater is already in <b>Eco / Energy Saver</b> mode (heat pump + electric assist). It will automatically revert to <b>Heat Pump Only</b> when Guest Mode is turned off.\n</ha-alert>\n",
+                        "type": "markdown"
+                      },
+                      {
+                        "button_action": {
+                          "tap_action": {
+                            "action": "perform-action",
+                            "perform_action": "script.guest_mode_enable_only"
+                          }
+                        },
+                        "button_type": "name",
+                        "card_layout": "large",
+                        "card_type": "button",
+                        "icon": "mdi:account-group",
+                        "name": "Enable Guest Mode",
+                        "styles": ".bubble-button-card-container {\n  width: 100% !important;\n  cursor: pointer !important;\n  background: rgba(245, 158, 11, 0.30) !important;\n  border: 1.5px solid rgba(251, 191, 36, 0.95) !important;\n}\n",
+                        "tap_action": {
+                          "action": "perform-action",
+                          "perform_action": "script.guest_mode_enable_only"
+                        },
+                        "type": "custom:bubble-card"
+                      },
+                      {
+                        "button_action": {
+                          "tap_action": {
+                            "action": "navigate",
+                            "navigation_path": "#"
+                          }
+                        },
+                        "button_type": "name",
+                        "card_layout": "large",
+                        "card_type": "button",
+                        "icon": "mdi:close",
+                        "name": "Cancel",
+                        "styles": ".bubble-button-card-container {\n  width: 100% !important;\n  cursor: pointer !important;\n}\n",
+                        "tap_action": {
+                          "action": "navigate",
+                          "navigation_path": "#"
+                        },
+                        "type": "custom:bubble-card"
+                      }
+                    ],
+                    "type": "vertical-stack"
+                  },
+                  "conditions": [
+                    {
+                      "condition": "state",
+                      "entity": "input_boolean.guest_mode",
+                      "state": "off"
+                    },
+                    {
+                      "condition": "state",
+                      "entity": "water_heater.water_heater",
+                      "state": "eco"
+                    }
+                  ],
+                  "type": "conditional"
+                },
+                {
+                  "card": {
+                    "cards": [
+                      {
+                        "content": "{%- set wh = states('water_heater.water_heater') -%}\n{%- set wh_label = {'heat_pump': 'Heat Pump Only', 'eco': 'Eco / Energy Saver (Heat Pump + Electric Assist)', 'high_demand': 'High Demand', 'electric': 'Electric Only', 'off': 'Off'}.get(wh, wh | replace('_', ' ') | title) -%}\n<ha-alert alert-type=\"success\" title=\"Guest Mode Active\">\nAway lights, garage close, vacuum, and Nest Eco are paused.<br><br>\n<b>Hot Water Heater:</b> {{ wh_label }}<br>\n<i>Turning Guest Mode off will automatically revert the water heater to <b>Heat Pump Only</b>.</i>\n</ha-alert>\n",
+                        "type": "markdown"
+                      },
+                      {
+                        "card": {
+                          "button_action": {
+                            "tap_action": {
+                              "action": "perform-action",
+                              "perform_action": "script.water_heater_set_eco"
+                            }
+                          },
+                          "button_type": "name",
+                          "card_layout": "large",
+                          "card_type": "button",
+                          "icon": "mdi:water-boiler",
+                          "name": "Switch Water Heater to Eco / Energy Saver",
+                          "styles": ".bubble-button-card-container {\n  width: 100% !important;\n  cursor: pointer !important;\n  background: rgba(245, 158, 11, 0.30) !important;\n  border: 1.5px solid rgba(251, 191, 36, 0.95) !important;\n}\n",
+                          "tap_action": {
+                            "action": "perform-action",
+                            "perform_action": "script.water_heater_set_eco"
+                          },
+                          "type": "custom:bubble-card"
+                        },
+                        "conditions": [
+                          {
+                            "condition": "state",
+                            "entity": "water_heater.water_heater",
+                            "state_not": "eco"
+                          }
+                        ],
+                        "type": "conditional"
+                      },
+                      {
+                        "card": {
+                          "button_action": {
+                            "tap_action": {
+                              "action": "perform-action",
+                              "perform_action": "script.water_heater_set_heat_pump"
+                            }
+                          },
+                          "button_type": "name",
+                          "card_layout": "large",
+                          "card_type": "button",
+                          "icon": "mdi:heat-pump-outline",
+                          "name": "Revert Water Heater to Heat Pump Now",
+                          "styles": ".bubble-button-card-container {\n  width: 100% !important;\n  cursor: pointer !important;\n}\n",
+                          "tap_action": {
+                            "action": "perform-action",
+                            "perform_action": "script.water_heater_set_heat_pump"
+                          },
+                          "type": "custom:bubble-card"
+                        },
+                        "conditions": [
+                          {
+                            "condition": "state",
+                            "entity": "water_heater.water_heater",
+                            "state": "eco"
+                          }
+                        ],
+                        "type": "conditional"
+                      },
+                      {
+                        "button_action": {
+                          "tap_action": {
+                            "action": "perform-action",
+                            "perform_action": "input_boolean.turn_off",
+                            "target": {
+                              "entity_id": "input_boolean.guest_mode"
+                            }
+                          }
+                        },
+                        "button_type": "name",
+                        "card_layout": "large",
+                        "card_type": "button",
+                        "icon": "mdi:account-group-outline",
+                        "name": "Turn Off Guest Mode",
+                        "styles": ".bubble-button-card-container {\n  width: 100% !important;\n  cursor: pointer !important;\n  background: rgba(239, 68, 68, 0.18) !important;\n  border: 1px solid rgba(248, 113, 113, 0.65) !important;\n}\n",
+                        "tap_action": {
+                          "action": "perform-action",
+                          "perform_action": "input_boolean.turn_off",
+                          "target": {
+                            "entity_id": "input_boolean.guest_mode"
+                          }
+                        },
+                        "type": "custom:bubble-card"
+                      },
+                      {
+                        "button_action": {
+                          "tap_action": {
+                            "action": "navigate",
+                            "navigation_path": "#"
+                          }
+                        },
+                        "button_type": "name",
+                        "card_layout": "large",
+                        "card_type": "button",
+                        "icon": "mdi:close",
+                        "name": "Close",
+                        "styles": ".bubble-button-card-container {\n  width: 100% !important;\n  cursor: pointer !important;\n}\n",
+                        "tap_action": {
+                          "action": "navigate",
+                          "navigation_path": "#"
+                        },
+                        "type": "custom:bubble-card"
+                      }
+                    ],
+                    "type": "vertical-stack"
+                  },
+                  "conditions": [
+                    {
+                      "condition": "state",
+                      "entity": "input_boolean.guest_mode",
+                      "state": "on"
+                    }
+                  ],
+                  "type": "conditional"
+                }
+              ],
+              "close_by_clicking_outside": true,
+              "entity": "input_boolean.guest_mode",
+              "hash": "#guestMode",
+              "icon": "mdi:account-group",
+              "name": "Guest Mode",
+              "popup_mode": "fit-content",
+              "show_attribute": false,
+              "show_last_changed": true,
+              "show_state": true,
               "styles": ".pop-up {\n  padding-bottom: 120px !important;\n}\n",
               "type": "custom:bubble-card"
             }
@@ -1551,6 +1900,12 @@
             {
               "cards": [
                 {
+                  "button_action": {
+                    "tap_action": {
+                      "action": "navigate",
+                      "navigation_path": "#guestMode"
+                    }
+                  },
                   "button_type": "switch",
                   "card_layout": "normal",
                   "card_type": "button",
@@ -1560,7 +1915,8 @@
                   "show_state": true,
                   "styles": ".bubble-button-card-container {\n  background: ${hass.states['input_boolean.guest_mode']?.state === 'on' ? 'rgba(245, 158, 11, 0.22)' : ''} !important;\n  box-shadow: ${hass.states['input_boolean.guest_mode']?.state === 'on' ? 'inset 0 0 0 1.5px rgba(251, 191, 36, 0.9)' : 'none'} !important;\n}\n.bubble-icon {\n  color: ${hass.states['input_boolean.guest_mode']?.state === 'on' ? '#fbbf24' : ''} !important;\n}\n",
                   "tap_action": {
-                    "action": "toggle"
+                    "action": "navigate",
+                    "navigation_path": "#guestMode"
                   },
                   "type": "custom:bubble-card"
                 },
@@ -1583,14 +1939,36 @@
             },
             {
               "card": {
+                "button_action": {
+                  "tap_action": {
+                    "action": "navigate",
+                    "navigation_path": "#guestMode"
+                  }
+                },
                 "button_type": "name",
                 "card_type": "button",
                 "icon": "mdi:shield-home-outline",
                 "name": "Guest Mode active — away lights, garage close, vacuum & Eco paused",
                 "show_state": false,
                 "styles": ".bubble-button-card-container {\n  background: rgba(245, 158, 11, 0.14) !important;\n  box-shadow: inset 0 0 0 1px rgba(251, 191, 36, 0.55) !important;\n  min-height: 36px !important;\n}\n.bubble-name {\n  font-size: 12px !important;\n  white-space: normal !important;\n  line-height: 1.3 !important;\n}\n.bubble-icon {\n  color: #fbbf24 !important;\n}\n",
+                "sub_button": [
+                  {
+                    "entity": "water_heater.water_heater",
+                    "icon": "mdi:water-boiler",
+                    "name": "Water Heater",
+                    "show_background": true,
+                    "show_icon": true,
+                    "show_name": false,
+                    "show_state": true,
+                    "tap_action": {
+                      "action": "navigate",
+                      "navigation_path": "#guestMode"
+                    }
+                  }
+                ],
                 "tap_action": {
-                  "action": "none"
+                  "action": "navigate",
+                  "navigation_path": "#guestMode"
                 },
                 "type": "custom:bubble-card"
               },
@@ -2263,12 +2641,18 @@
                         "type": "markdown"
                       },
                       {
+                        "button_action": {
+                          "tap_action": {
+                            "action": "perform-action",
+                            "perform_action": "script.silence_washer_alarm"
+                          }
+                        },
                         "button_type": "name",
                         "card_layout": "large",
                         "card_type": "button",
                         "icon": "mdi:bell-off",
                         "name": "Silence Washer Alarm",
-                        "styles": ".bubble-button-card-container {\n  background: rgba(245, 158, 11, 0.30) !important;\n  border: 1.5px solid rgba(251, 191, 36, 0.95) !important;\n}\n",
+                        "styles": ".bubble-button-card-container {\n  width: 100% !important;\n  cursor: pointer !important;\n  background: rgba(245, 158, 11, 0.30) !important;\n  border: 1.5px solid rgba(251, 191, 36, 0.95) !important;\n}\n",
                         "tap_action": {
                           "action": "perform-action",
                           "perform_action": "script.silence_washer_alarm"
@@ -2276,11 +2660,18 @@
                         "type": "custom:bubble-card"
                       },
                       {
+                        "button_action": {
+                          "tap_action": {
+                            "action": "navigate",
+                            "navigation_path": "#"
+                          }
+                        },
                         "button_type": "name",
-                        "card_layout": "normal",
+                        "card_layout": "large",
                         "card_type": "button",
                         "icon": "mdi:close",
                         "name": "Keep Alarm On (Close)",
+                        "styles": ".bubble-button-card-container {\n  width: 100% !important;\n  cursor: pointer !important;\n}\n",
                         "tap_action": {
                           "action": "navigate",
                           "navigation_path": "#"
@@ -2312,11 +2703,18 @@
                         "type": "markdown"
                       },
                       {
+                        "button_action": {
+                          "tap_action": {
+                            "action": "navigate",
+                            "navigation_path": "#"
+                          }
+                        },
                         "button_type": "name",
-                        "card_layout": "normal",
+                        "card_layout": "large",
                         "card_type": "button",
                         "icon": "mdi:close",
                         "name": "Close",
+                        "styles": ".bubble-button-card-container {\n  width: 100% !important;\n  cursor: pointer !important;\n}\n",
                         "tap_action": {
                           "action": "navigate",
                           "navigation_path": "#"
@@ -2378,12 +2776,18 @@
                         "type": "markdown"
                       },
                       {
+                        "button_action": {
+                          "tap_action": {
+                            "action": "perform-action",
+                            "perform_action": "script.silence_dryer_alarm"
+                          }
+                        },
                         "button_type": "name",
                         "card_layout": "large",
                         "card_type": "button",
                         "icon": "mdi:bell-off",
                         "name": "Silence Dryer Alarm",
-                        "styles": ".bubble-button-card-container {\n  background: rgba(245, 158, 11, 0.30) !important;\n  border: 1.5px solid rgba(251, 191, 36, 0.95) !important;\n}\n",
+                        "styles": ".bubble-button-card-container {\n  width: 100% !important;\n  cursor: pointer !important;\n  background: rgba(245, 158, 11, 0.30) !important;\n  border: 1.5px solid rgba(251, 191, 36, 0.95) !important;\n}\n",
                         "tap_action": {
                           "action": "perform-action",
                           "perform_action": "script.silence_dryer_alarm"
@@ -2391,11 +2795,18 @@
                         "type": "custom:bubble-card"
                       },
                       {
+                        "button_action": {
+                          "tap_action": {
+                            "action": "navigate",
+                            "navigation_path": "#"
+                          }
+                        },
                         "button_type": "name",
-                        "card_layout": "normal",
+                        "card_layout": "large",
                         "card_type": "button",
                         "icon": "mdi:close",
                         "name": "Keep Alarm On (Close)",
+                        "styles": ".bubble-button-card-container {\n  width: 100% !important;\n  cursor: pointer !important;\n}\n",
                         "tap_action": {
                           "action": "navigate",
                           "navigation_path": "#"
@@ -2427,11 +2838,18 @@
                         "type": "markdown"
                       },
                       {
+                        "button_action": {
+                          "tap_action": {
+                            "action": "navigate",
+                            "navigation_path": "#"
+                          }
+                        },
                         "button_type": "name",
-                        "card_layout": "normal",
+                        "card_layout": "large",
                         "card_type": "button",
                         "icon": "mdi:close",
                         "name": "Close",
+                        "styles": ".bubble-button-card-container {\n  width: 100% !important;\n  cursor: pointer !important;\n}\n",
                         "tap_action": {
                           "action": "navigate",
                           "navigation_path": "#"
@@ -2479,6 +2897,286 @@
               "show_attribute": false,
               "show_last_changed": true,
               "show_state": false,
+              "styles": ".pop-up {\n  padding-bottom: 120px !important;\n}\n",
+              "type": "custom:bubble-card"
+            },
+            {
+              "card_type": "pop-up",
+              "cards": [
+                {
+                  "card": {
+                    "cards": [
+                      {
+                        "content": "{%- set wh = states('water_heater.water_heater') -%}\n{%- set wh_label = {'heat_pump': 'Heat Pump Only', 'eco': 'Eco / Energy Saver', 'high_demand': 'High Demand', 'electric': 'Electric Only', 'off': 'Off'}.get(wh, wh | replace('_', ' ') | title) -%}\n<ha-alert alert-type=\"info\" title=\"Enable Guest Mode &amp; Hot Water Heater\">\nWould you like to switch the hot water heater to <b>Eco / Energy Saver</b> mode (uses heat pump with electric element assist during heavy draw) while guests are visiting?<br><br>\n<b>Current mode:</b> {{ wh_label }}<br>\n<i>When Guest Mode is turned off, the water heater will automatically revert to <b>Heat Pump Only</b>.</i>\n</ha-alert>\n",
+                        "type": "markdown"
+                      },
+                      {
+                        "button_action": {
+                          "tap_action": {
+                            "action": "perform-action",
+                            "perform_action": "script.guest_mode_enable_with_eco_water_heater"
+                          }
+                        },
+                        "button_type": "name",
+                        "card_layout": "large",
+                        "card_type": "button",
+                        "icon": "mdi:water-boiler",
+                        "name": "Enable Guest Mode + Eco / Energy Saver",
+                        "styles": ".bubble-button-card-container {\n  width: 100% !important;\n  cursor: pointer !important;\n  background: rgba(245, 158, 11, 0.30) !important;\n  border: 1.5px solid rgba(251, 191, 36, 0.95) !important;\n}\n",
+                        "tap_action": {
+                          "action": "perform-action",
+                          "perform_action": "script.guest_mode_enable_with_eco_water_heater"
+                        },
+                        "type": "custom:bubble-card"
+                      },
+                      {
+                        "button_action": {
+                          "tap_action": {
+                            "action": "perform-action",
+                            "perform_action": "script.guest_mode_enable_only"
+                          }
+                        },
+                        "button_type": "name",
+                        "card_layout": "large",
+                        "card_type": "button",
+                        "icon": "mdi:account-group",
+                        "name": "Enable Guest Mode (Keep Current Mode)",
+                        "styles": ".bubble-button-card-container {\n  width: 100% !important;\n  cursor: pointer !important;\n}\n",
+                        "tap_action": {
+                          "action": "perform-action",
+                          "perform_action": "script.guest_mode_enable_only"
+                        },
+                        "type": "custom:bubble-card"
+                      },
+                      {
+                        "button_action": {
+                          "tap_action": {
+                            "action": "navigate",
+                            "navigation_path": "#"
+                          }
+                        },
+                        "button_type": "name",
+                        "card_layout": "large",
+                        "card_type": "button",
+                        "icon": "mdi:close",
+                        "name": "Cancel",
+                        "styles": ".bubble-button-card-container {\n  width: 100% !important;\n  cursor: pointer !important;\n}\n",
+                        "tap_action": {
+                          "action": "navigate",
+                          "navigation_path": "#"
+                        },
+                        "type": "custom:bubble-card"
+                      }
+                    ],
+                    "type": "vertical-stack"
+                  },
+                  "conditions": [
+                    {
+                      "condition": "state",
+                      "entity": "input_boolean.guest_mode",
+                      "state": "off"
+                    },
+                    {
+                      "condition": "state",
+                      "entity": "water_heater.water_heater",
+                      "state_not": "eco"
+                    }
+                  ],
+                  "type": "conditional"
+                },
+                {
+                  "card": {
+                    "cards": [
+                      {
+                        "content": "<ha-alert alert-type=\"info\" title=\"Enable Guest Mode\">\nThe hot water heater is already in <b>Eco / Energy Saver</b> mode (heat pump + electric assist). It will automatically revert to <b>Heat Pump Only</b> when Guest Mode is turned off.\n</ha-alert>\n",
+                        "type": "markdown"
+                      },
+                      {
+                        "button_action": {
+                          "tap_action": {
+                            "action": "perform-action",
+                            "perform_action": "script.guest_mode_enable_only"
+                          }
+                        },
+                        "button_type": "name",
+                        "card_layout": "large",
+                        "card_type": "button",
+                        "icon": "mdi:account-group",
+                        "name": "Enable Guest Mode",
+                        "styles": ".bubble-button-card-container {\n  width: 100% !important;\n  cursor: pointer !important;\n  background: rgba(245, 158, 11, 0.30) !important;\n  border: 1.5px solid rgba(251, 191, 36, 0.95) !important;\n}\n",
+                        "tap_action": {
+                          "action": "perform-action",
+                          "perform_action": "script.guest_mode_enable_only"
+                        },
+                        "type": "custom:bubble-card"
+                      },
+                      {
+                        "button_action": {
+                          "tap_action": {
+                            "action": "navigate",
+                            "navigation_path": "#"
+                          }
+                        },
+                        "button_type": "name",
+                        "card_layout": "large",
+                        "card_type": "button",
+                        "icon": "mdi:close",
+                        "name": "Cancel",
+                        "styles": ".bubble-button-card-container {\n  width: 100% !important;\n  cursor: pointer !important;\n}\n",
+                        "tap_action": {
+                          "action": "navigate",
+                          "navigation_path": "#"
+                        },
+                        "type": "custom:bubble-card"
+                      }
+                    ],
+                    "type": "vertical-stack"
+                  },
+                  "conditions": [
+                    {
+                      "condition": "state",
+                      "entity": "input_boolean.guest_mode",
+                      "state": "off"
+                    },
+                    {
+                      "condition": "state",
+                      "entity": "water_heater.water_heater",
+                      "state": "eco"
+                    }
+                  ],
+                  "type": "conditional"
+                },
+                {
+                  "card": {
+                    "cards": [
+                      {
+                        "content": "{%- set wh = states('water_heater.water_heater') -%}\n{%- set wh_label = {'heat_pump': 'Heat Pump Only', 'eco': 'Eco / Energy Saver (Heat Pump + Electric Assist)', 'high_demand': 'High Demand', 'electric': 'Electric Only', 'off': 'Off'}.get(wh, wh | replace('_', ' ') | title) -%}\n<ha-alert alert-type=\"success\" title=\"Guest Mode Active\">\nAway lights, garage close, vacuum, and Nest Eco are paused.<br><br>\n<b>Hot Water Heater:</b> {{ wh_label }}<br>\n<i>Turning Guest Mode off will automatically revert the water heater to <b>Heat Pump Only</b>.</i>\n</ha-alert>\n",
+                        "type": "markdown"
+                      },
+                      {
+                        "card": {
+                          "button_action": {
+                            "tap_action": {
+                              "action": "perform-action",
+                              "perform_action": "script.water_heater_set_eco"
+                            }
+                          },
+                          "button_type": "name",
+                          "card_layout": "large",
+                          "card_type": "button",
+                          "icon": "mdi:water-boiler",
+                          "name": "Switch Water Heater to Eco / Energy Saver",
+                          "styles": ".bubble-button-card-container {\n  width: 100% !important;\n  cursor: pointer !important;\n  background: rgba(245, 158, 11, 0.30) !important;\n  border: 1.5px solid rgba(251, 191, 36, 0.95) !important;\n}\n",
+                          "tap_action": {
+                            "action": "perform-action",
+                            "perform_action": "script.water_heater_set_eco"
+                          },
+                          "type": "custom:bubble-card"
+                        },
+                        "conditions": [
+                          {
+                            "condition": "state",
+                            "entity": "water_heater.water_heater",
+                            "state_not": "eco"
+                          }
+                        ],
+                        "type": "conditional"
+                      },
+                      {
+                        "card": {
+                          "button_action": {
+                            "tap_action": {
+                              "action": "perform-action",
+                              "perform_action": "script.water_heater_set_heat_pump"
+                            }
+                          },
+                          "button_type": "name",
+                          "card_layout": "large",
+                          "card_type": "button",
+                          "icon": "mdi:heat-pump-outline",
+                          "name": "Revert Water Heater to Heat Pump Now",
+                          "styles": ".bubble-button-card-container {\n  width: 100% !important;\n  cursor: pointer !important;\n}\n",
+                          "tap_action": {
+                            "action": "perform-action",
+                            "perform_action": "script.water_heater_set_heat_pump"
+                          },
+                          "type": "custom:bubble-card"
+                        },
+                        "conditions": [
+                          {
+                            "condition": "state",
+                            "entity": "water_heater.water_heater",
+                            "state": "eco"
+                          }
+                        ],
+                        "type": "conditional"
+                      },
+                      {
+                        "button_action": {
+                          "tap_action": {
+                            "action": "perform-action",
+                            "perform_action": "input_boolean.turn_off",
+                            "target": {
+                              "entity_id": "input_boolean.guest_mode"
+                            }
+                          }
+                        },
+                        "button_type": "name",
+                        "card_layout": "large",
+                        "card_type": "button",
+                        "icon": "mdi:account-group-outline",
+                        "name": "Turn Off Guest Mode",
+                        "styles": ".bubble-button-card-container {\n  width: 100% !important;\n  cursor: pointer !important;\n  background: rgba(239, 68, 68, 0.18) !important;\n  border: 1px solid rgba(248, 113, 113, 0.65) !important;\n}\n",
+                        "tap_action": {
+                          "action": "perform-action",
+                          "perform_action": "input_boolean.turn_off",
+                          "target": {
+                            "entity_id": "input_boolean.guest_mode"
+                          }
+                        },
+                        "type": "custom:bubble-card"
+                      },
+                      {
+                        "button_action": {
+                          "tap_action": {
+                            "action": "navigate",
+                            "navigation_path": "#"
+                          }
+                        },
+                        "button_type": "name",
+                        "card_layout": "large",
+                        "card_type": "button",
+                        "icon": "mdi:close",
+                        "name": "Close",
+                        "styles": ".bubble-button-card-container {\n  width: 100% !important;\n  cursor: pointer !important;\n}\n",
+                        "tap_action": {
+                          "action": "navigate",
+                          "navigation_path": "#"
+                        },
+                        "type": "custom:bubble-card"
+                      }
+                    ],
+                    "type": "vertical-stack"
+                  },
+                  "conditions": [
+                    {
+                      "condition": "state",
+                      "entity": "input_boolean.guest_mode",
+                      "state": "on"
+                    }
+                  ],
+                  "type": "conditional"
+                }
+              ],
+              "close_by_clicking_outside": true,
+              "entity": "input_boolean.guest_mode",
+              "hash": "#guestMode",
+              "icon": "mdi:account-group",
+              "name": "Guest Mode",
+              "popup_mode": "fit-content",
+              "show_attribute": false,
+              "show_last_changed": true,
+              "show_state": true,
               "styles": ".pop-up {\n  padding-bottom: 120px !important;\n}\n",
               "type": "custom:bubble-card"
             }

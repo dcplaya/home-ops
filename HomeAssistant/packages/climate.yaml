@@ -6,10 +6,14 @@
 # - Guest Mode (`input_boolean.guest_mode`):
 #     * Pauses away automations (Departure lights/garage/vacuum and Away Eco)
 #       when both Drew and Cara leave the house.
+#     * Turning Guest Mode ON via the Home UI opens the `#guestMode` popup to
+#       optionally switch `water_heater.water_heater` to Eco / Energy Saver
+#       (`eco` — heat pump + electric assist).
 #     * Turning Guest Mode ON while the Nest is in Eco immediately resumes
 #       normal comfort mode (`preset_mode: none`).
-#     * Turning Guest Mode OFF while both Drew and Cara are away enables Eco
-#       after 1 minute.
+#     * Turning Guest Mode OFF automatically reverts `water_heater.water_heater`
+#       back to Heat Pump only (`heat_pump`) if it is active in another mode,
+#       and enables Nest Eco after 1 minute if both Drew and Cara are away.
 # - Vacation Mode (`input_boolean.vacation_mode`):
 #     * Immediately puts `climate.nest_thermostat` into Eco mode and locks it
 #       there even if someone stops by briefly.
@@ -30,6 +34,74 @@ input_boolean:
   vacation_mode:
     name: "Vacation Mode"
     icon: mdi:airplane
+
+script:
+  guest_mode_enable_with_eco_water_heater:
+    alias: "Guest Mode - Enable & Set Water Heater to Eco"
+    description: >-
+      Turns on Guest Mode and switches water_heater.water_heater to Eco /
+      Energy Saver mode (heat pump with electric element assist).
+    icon: mdi:water-boiler
+    mode: single
+    sequence:
+      - action: input_boolean.turn_on
+        target:
+          entity_id: input_boolean.guest_mode
+      - if:
+          - condition: template
+            alias: "Water heater is active and not already in Eco mode"
+            value_template: >-
+              {{ states('water_heater.water_heater') not in ['off', 'unavailable', 'unknown', 'eco'] }}
+        then:
+          - action: water_heater.set_operation_mode
+            target:
+              entity_id: water_heater.water_heater
+            data:
+              operation_mode: eco
+
+  guest_mode_enable_only:
+    alias: "Guest Mode - Enable (Keep Water Heater Mode)"
+    description: "Turns on Guest Mode without changing the hot water heater operation mode."
+    icon: mdi:account-group
+    mode: single
+    sequence:
+      - action: input_boolean.turn_on
+        target:
+          entity_id: input_boolean.guest_mode
+
+  water_heater_set_eco:
+    alias: "Water Heater - Set Eco / Energy Saver Mode"
+    description: >-
+      Switches water_heater.water_heater to Eco / Energy Saver mode
+      (heat pump with electric element assist).
+    icon: mdi:water-boiler
+    mode: single
+    sequence:
+      - condition: template
+        alias: "Water heater is active and not already in Eco mode"
+        value_template: >-
+          {{ states('water_heater.water_heater') not in ['off', 'unavailable', 'unknown', 'eco'] }}
+      - action: water_heater.set_operation_mode
+        target:
+          entity_id: water_heater.water_heater
+        data:
+          operation_mode: eco
+
+  water_heater_set_heat_pump:
+    alias: "Water Heater - Set Heat Pump Only Mode"
+    description: "Switches water_heater.water_heater to Heat Pump only mode."
+    icon: mdi:heat-pump-outline
+    mode: single
+    sequence:
+      - condition: template
+        alias: "Water heater is active and not already in Heat Pump mode"
+        value_template: >-
+          {{ states('water_heater.water_heater') not in ['off', 'unavailable', 'unknown', 'heat_pump'] }}
+      - action: water_heater.set_operation_mode
+        target:
+          entity_id: water_heater.water_heater
+        data:
+          operation_mode: heat_pump
 
 automation:
   - id: home_modes_mutual_exclusion
@@ -164,4 +236,27 @@ automation:
           entity_id: climate.nest_thermostat
         data:
           preset_mode: none
+    mode: single
+
+  - id: guest_mode_water_heater_revert_heat_pump
+    alias: "Home Modes - Revert Water Heater to Heat Pump When Guest Mode Ends"
+    description: >-
+      Automatically switches water_heater.water_heater back to Heat Pump only
+      mode when Guest Mode is turned off.
+    triggers:
+      - trigger: state
+        entity_id: input_boolean.guest_mode
+        from: "on"
+        to: "off"
+    conditions:
+      - condition: template
+        alias: "Water heater is active and not already in Heat Pump mode"
+        value_template: >-
+          {{ states('water_heater.water_heater') not in ['off', 'unavailable', 'unknown', 'heat_pump'] }}
+    actions:
+      - action: water_heater.set_operation_mode
+        target:
+          entity_id: water_heater.water_heater
+        data:
+          operation_mode: heat_pump
     mode: single
