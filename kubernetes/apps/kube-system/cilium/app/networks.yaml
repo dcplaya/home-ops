@@ -84,6 +84,7 @@ spec:
             name: bgp-peer-config-v4
         - name: peer-64513-v6
           peerASN: 64513
+          # UniFi br2002 Comcast PD GUA; see ../README.md for rotation & permanent ULA/v1.21 options
           peerAddress: "2601:642:4e00:2a65::1"
           peerConfigRef:
             name: bgp-peer-config-v6
