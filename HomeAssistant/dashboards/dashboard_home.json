@@ -340,6 +340,12 @@
             {
               "cards": [
                 {
+                  "button_action": {
+                    "tap_action": {
+                      "action": "navigate",
+                      "navigation_path": "#guestMode"
+                    }
+                  },
                   "button_type": "switch",
                   "card_layout": "normal",
                   "card_type": "button",
@@ -373,6 +379,12 @@
             },
             {
               "card": {
+                "button_action": {
+                  "tap_action": {
+                    "action": "navigate",
+                    "navigation_path": "#guestMode"
+                  }
+                },
                 "button_type": "name",
                 "card_type": "button",
                 "icon": "mdi:shield-home-outline",
@@ -1069,12 +1081,18 @@
                         "type": "markdown"
                       },
                       {
+                        "button_action": {
+                          "tap_action": {
+                            "action": "perform-action",
+                            "perform_action": "script.silence_washer_alarm"
+                          }
+                        },
                         "button_type": "name",
                         "card_layout": "large",
                         "card_type": "button",
                         "icon": "mdi:bell-off",
                         "name": "Silence Washer Alarm",
-                        "styles": ".bubble-button-card-container {\n  background: rgba(245, 158, 11, 0.30) !important;\n  border: 1.5px solid rgba(251, 191, 36, 0.95) !important;\n}\n",
+                        "styles": ".bubble-button-card-container {\n  width: 100% !important;\n  cursor: pointer !important;\n  background: rgba(245, 158, 11, 0.30) !important;\n  border: 1.5px solid rgba(251, 191, 36, 0.95) !important;\n}\n",
                         "tap_action": {
                           "action": "perform-action",
                           "perform_action": "script.silence_washer_alarm"
@@ -1082,11 +1100,18 @@
                         "type": "custom:bubble-card"
                       },
                       {
+                        "button_action": {
+                          "tap_action": {
+                            "action": "navigate",
+                            "navigation_path": "#"
+                          }
+                        },
                         "button_type": "name",
-                        "card_layout": "normal",
+                        "card_layout": "large",
                         "card_type": "button",
                         "icon": "mdi:close",
                         "name": "Keep Alarm On (Close)",
+                        "styles": ".bubble-button-card-container {\n  width: 100% !important;\n  cursor: pointer !important;\n}\n",
                         "tap_action": {
                           "action": "navigate",
                           "navigation_path": "#"
@@ -1118,11 +1143,18 @@
                         "type": "markdown"
                       },
                       {
+                        "button_action": {
+                          "tap_action": {
+                            "action": "navigate",
+                            "navigation_path": "#"
+                          }
+                        },
                         "button_type": "name",
-                        "card_layout": "normal",
+                        "card_layout": "large",
                         "card_type": "button",
                         "icon": "mdi:close",
                         "name": "Close",
+                        "styles": ".bubble-button-card-container {\n  width: 100% !important;\n  cursor: pointer !important;\n}\n",
                         "tap_action": {
                           "action": "navigate",
                           "navigation_path": "#"
@@ -1184,12 +1216,18 @@
                         "type": "markdown"
                       },
                       {
+                        "button_action": {
+                          "tap_action": {
+                            "action": "perform-action",
+                            "perform_action": "script.silence_dryer_alarm"
+                          }
+                        },
                         "button_type": "name",
                         "card_layout": "large",
                         "card_type": "button",
                         "icon": "mdi:bell-off",
                         "name": "Silence Dryer Alarm",
-                        "styles": ".bubble-button-card-container {\n  background: rgba(245, 158, 11, 0.30) !important;\n  border: 1.5px solid rgba(251, 191, 36, 0.95) !important;\n}\n",
+                        "styles": ".bubble-button-card-container {\n  width: 100% !important;\n  cursor: pointer !important;\n  background: rgba(245, 158, 11, 0.30) !important;\n  border: 1.5px solid rgba(251, 191, 36, 0.95) !important;\n}\n",
                         "tap_action": {
                           "action": "perform-action",
                           "perform_action": "script.silence_dryer_alarm"
@@ -1197,11 +1235,18 @@
                         "type": "custom:bubble-card"
                       },
                       {
+                        "button_action": {
+                          "tap_action": {
+                            "action": "navigate",
+                            "navigation_path": "#"
+                          }
+                        },
                         "button_type": "name",
-                        "card_layout": "normal",
+                        "card_layout": "large",
                         "card_type": "button",
                         "icon": "mdi:close",
                         "name": "Keep Alarm On (Close)",
+                        "styles": ".bubble-button-card-container {\n  width: 100% !important;\n  cursor: pointer !important;\n}\n",
                         "tap_action": {
                           "action": "navigate",
                           "navigation_path": "#"
@@ -1233,11 +1278,18 @@
                         "type": "markdown"
                       },
                       {
+                        "button_action": {
+                          "tap_action": {
+                            "action": "navigate",
+                            "navigation_path": "#"
+                          }
+                        },
                         "button_type": "name",
-                        "card_layout": "normal",
+                        "card_layout": "large",
                         "card_type": "button",
                         "icon": "mdi:close",
                         "name": "Close",
+                        "styles": ".bubble-button-card-container {\n  width: 100% !important;\n  cursor: pointer !important;\n}\n",
                         "tap_action": {
                           "action": "navigate",
                           "navigation_path": "#"
@@ -1299,12 +1351,18 @@
                         "type": "markdown"
                       },
                       {
+                        "button_action": {
+                          "tap_action": {
+                            "action": "perform-action",
+                            "perform_action": "script.guest_mode_enable_with_eco_water_heater"
+                          }
+                        },
                         "button_type": "name",
                         "card_layout": "large",
                         "card_type": "button",
                         "icon": "mdi:water-boiler",
                         "name": "Enable Guest Mode + Eco / Energy Saver",
-                        "styles": ".bubble-button-card-container {\n  background: rgba(245, 158, 11, 0.30) !important;\n  border: 1.5px solid rgba(251, 191, 36, 0.95) !important;\n}\n",
+                        "styles": ".bubble-button-card-container {\n  width: 100% !important;\n  cursor: pointer !important;\n  background: rgba(245, 158, 11, 0.30) !important;\n  border: 1.5px solid rgba(251, 191, 36, 0.95) !important;\n}\n",
                         "tap_action": {
                           "action": "perform-action",
                           "perform_action": "script.guest_mode_enable_with_eco_water_heater"
@@ -1312,11 +1370,18 @@
                         "type": "custom:bubble-card"
                       },
                       {
+                        "button_action": {
+                          "tap_action": {
+                            "action": "perform-action",
+                            "perform_action": "script.guest_mode_enable_only"
+                          }
+                        },
                         "button_type": "name",
-                        "card_layout": "normal",
+                        "card_layout": "large",
                         "card_type": "button",
                         "icon": "mdi:account-group",
                         "name": "Enable Guest Mode (Keep Current Mode)",
+                        "styles": ".bubble-button-card-container {\n  width: 100% !important;\n  cursor: pointer !important;\n}\n",
                         "tap_action": {
                           "action": "perform-action",
                           "perform_action": "script.guest_mode_enable_only"
@@ -1324,11 +1389,18 @@
                         "type": "custom:bubble-card"
                       },
                       {
+                        "button_action": {
+                          "tap_action": {
+                            "action": "navigate",
+                            "navigation_path": "#"
+                          }
+                        },
                         "button_type": "name",
-                        "card_layout": "normal",
+                        "card_layout": "large",
                         "card_type": "button",
                         "icon": "mdi:close",
                         "name": "Cancel",
+                        "styles": ".bubble-button-card-container {\n  width: 100% !important;\n  cursor: pointer !important;\n}\n",
                         "tap_action": {
                           "action": "navigate",
                           "navigation_path": "#"
@@ -1360,12 +1432,18 @@
                         "type": "markdown"
                       },
                       {
+                        "button_action": {
+                          "tap_action": {
+                            "action": "perform-action",
+                            "perform_action": "script.guest_mode_enable_only"
+                          }
+                        },
                         "button_type": "name",
                         "card_layout": "large",
                         "card_type": "button",
                         "icon": "mdi:account-group",
                         "name": "Enable Guest Mode",
-                        "styles": ".bubble-button-card-container {\n  background: rgba(245, 158, 11, 0.30) !important;\n  border: 1.5px solid rgba(251, 191, 36, 0.95) !important;\n}\n",
+                        "styles": ".bubble-button-card-container {\n  width: 100% !important;\n  cursor: pointer !important;\n  background: rgba(245, 158, 11, 0.30) !important;\n  border: 1.5px solid rgba(251, 191, 36, 0.95) !important;\n}\n",
                         "tap_action": {
                           "action": "perform-action",
                           "perform_action": "script.guest_mode_enable_only"
@@ -1373,11 +1451,18 @@
                         "type": "custom:bubble-card"
                       },
                       {
+                        "button_action": {
+                          "tap_action": {
+                            "action": "navigate",
+                            "navigation_path": "#"
+                          }
+                        },
                         "button_type": "name",
-                        "card_layout": "normal",
+                        "card_layout": "large",
                         "card_type": "button",
                         "icon": "mdi:close",
                         "name": "Cancel",
+                        "styles": ".bubble-button-card-container {\n  width: 100% !important;\n  cursor: pointer !important;\n}\n",
                         "tap_action": {
                           "action": "navigate",
                           "navigation_path": "#"
@@ -1410,12 +1495,18 @@
                       },
                       {
                         "card": {
+                          "button_action": {
+                            "tap_action": {
+                              "action": "perform-action",
+                              "perform_action": "script.water_heater_set_eco"
+                            }
+                          },
                           "button_type": "name",
                           "card_layout": "large",
                           "card_type": "button",
                           "icon": "mdi:water-boiler",
                           "name": "Switch Water Heater to Eco / Energy Saver",
-                          "styles": ".bubble-button-card-container {\n  background: rgba(245, 158, 11, 0.30) !important;\n  border: 1.5px solid rgba(251, 191, 36, 0.95) !important;\n}\n",
+                          "styles": ".bubble-button-card-container {\n  width: 100% !important;\n  cursor: pointer !important;\n  background: rgba(245, 158, 11, 0.30) !important;\n  border: 1.5px solid rgba(251, 191, 36, 0.95) !important;\n}\n",
                           "tap_action": {
                             "action": "perform-action",
                             "perform_action": "script.water_heater_set_eco"
@@ -1433,11 +1524,18 @@
                       },
                       {
                         "card": {
+                          "button_action": {
+                            "tap_action": {
+                              "action": "perform-action",
+                              "perform_action": "script.water_heater_set_heat_pump"
+                            }
+                          },
                           "button_type": "name",
-                          "card_layout": "normal",
+                          "card_layout": "large",
                           "card_type": "button",
                           "icon": "mdi:heat-pump-outline",
                           "name": "Revert Water Heater to Heat Pump Now",
+                          "styles": ".bubble-button-card-container {\n  width: 100% !important;\n  cursor: pointer !important;\n}\n",
                           "tap_action": {
                             "action": "perform-action",
                             "perform_action": "script.water_heater_set_heat_pump"
@@ -1454,12 +1552,21 @@
                         "type": "conditional"
                       },
                       {
+                        "button_action": {
+                          "tap_action": {
+                            "action": "perform-action",
+                            "perform_action": "input_boolean.turn_off",
+                            "target": {
+                              "entity_id": "input_boolean.guest_mode"
+                            }
+                          }
+                        },
                         "button_type": "name",
-                        "card_layout": "normal",
+                        "card_layout": "large",
                         "card_type": "button",
                         "icon": "mdi:account-group-outline",
                         "name": "Turn Off Guest Mode",
-                        "styles": ".bubble-button-card-container {\n  background: rgba(239, 68, 68, 0.18) !important;\n  border: 1px solid rgba(248, 113, 113, 0.65) !important;\n}\n",
+                        "styles": ".bubble-button-card-container {\n  width: 100% !important;\n  cursor: pointer !important;\n  background: rgba(239, 68, 68, 0.18) !important;\n  border: 1px solid rgba(248, 113, 113, 0.65) !important;\n}\n",
                         "tap_action": {
                           "action": "perform-action",
                           "perform_action": "input_boolean.turn_off",
@@ -1470,11 +1577,18 @@
                         "type": "custom:bubble-card"
                       },
                       {
+                        "button_action": {
+                          "tap_action": {
+                            "action": "navigate",
+                            "navigation_path": "#"
+                          }
+                        },
                         "button_type": "name",
-                        "card_layout": "normal",
+                        "card_layout": "large",
                         "card_type": "button",
                         "icon": "mdi:close",
                         "name": "Close",
+                        "styles": ".bubble-button-card-container {\n  width: 100% !important;\n  cursor: pointer !important;\n}\n",
                         "tap_action": {
                           "action": "navigate",
                           "navigation_path": "#"
@@ -1786,6 +1900,12 @@
             {
               "cards": [
                 {
+                  "button_action": {
+                    "tap_action": {
+                      "action": "navigate",
+                      "navigation_path": "#guestMode"
+                    }
+                  },
                   "button_type": "switch",
                   "card_layout": "normal",
                   "card_type": "button",
@@ -1819,6 +1939,12 @@
             },
             {
               "card": {
+                "button_action": {
+                  "tap_action": {
+                    "action": "navigate",
+                    "navigation_path": "#guestMode"
+                  }
+                },
                 "button_type": "name",
                 "card_type": "button",
                 "icon": "mdi:shield-home-outline",
@@ -2515,12 +2641,18 @@
                         "type": "markdown"
                       },
                       {
+                        "button_action": {
+                          "tap_action": {
+                            "action": "perform-action",
+                            "perform_action": "script.silence_washer_alarm"
+                          }
+                        },
                         "button_type": "name",
                         "card_layout": "large",
                         "card_type": "button",
                         "icon": "mdi:bell-off",
                         "name": "Silence Washer Alarm",
-                        "styles": ".bubble-button-card-container {\n  background: rgba(245, 158, 11, 0.30) !important;\n  border: 1.5px solid rgba(251, 191, 36, 0.95) !important;\n}\n",
+                        "styles": ".bubble-button-card-container {\n  width: 100% !important;\n  cursor: pointer !important;\n  background: rgba(245, 158, 11, 0.30) !important;\n  border: 1.5px solid rgba(251, 191, 36, 0.95) !important;\n}\n",
                         "tap_action": {
                           "action": "perform-action",
                           "perform_action": "script.silence_washer_alarm"
@@ -2528,11 +2660,18 @@
                         "type": "custom:bubble-card"
                       },
                       {
+                        "button_action": {
+                          "tap_action": {
+                            "action": "navigate",
+                            "navigation_path": "#"
+                          }
+                        },
                         "button_type": "name",
-                        "card_layout": "normal",
+                        "card_layout": "large",
                         "card_type": "button",
                         "icon": "mdi:close",
                         "name": "Keep Alarm On (Close)",
+                        "styles": ".bubble-button-card-container {\n  width: 100% !important;\n  cursor: pointer !important;\n}\n",
                         "tap_action": {
                           "action": "navigate",
                           "navigation_path": "#"
@@ -2564,11 +2703,18 @@
                         "type": "markdown"
                       },
                       {
+                        "button_action": {
+                          "tap_action": {
+                            "action": "navigate",
+                            "navigation_path": "#"
+                          }
+                        },
                         "button_type": "name",
-                        "card_layout": "normal",
+                        "card_layout": "large",
                         "card_type": "button",
                         "icon": "mdi:close",
                         "name": "Close",
+                        "styles": ".bubble-button-card-container {\n  width: 100% !important;\n  cursor: pointer !important;\n}\n",
                         "tap_action": {
                           "action": "navigate",
                           "navigation_path": "#"
@@ -2630,12 +2776,18 @@
                         "type": "markdown"
                       },
                       {
+                        "button_action": {
+                          "tap_action": {
+                            "action": "perform-action",
+                            "perform_action": "script.silence_dryer_alarm"
+                          }
+                        },
                         "button_type": "name",
                         "card_layout": "large",
                         "card_type": "button",
                         "icon": "mdi:bell-off",
                         "name": "Silence Dryer Alarm",
-                        "styles": ".bubble-button-card-container {\n  background: rgba(245, 158, 11, 0.30) !important;\n  border: 1.5px solid rgba(251, 191, 36, 0.95) !important;\n}\n",
+                        "styles": ".bubble-button-card-container {\n  width: 100% !important;\n  cursor: pointer !important;\n  background: rgba(245, 158, 11, 0.30) !important;\n  border: 1.5px solid rgba(251, 191, 36, 0.95) !important;\n}\n",
                         "tap_action": {
                           "action": "perform-action",
                           "perform_action": "script.silence_dryer_alarm"
@@ -2643,11 +2795,18 @@
                         "type": "custom:bubble-card"
                       },
                       {
+                        "button_action": {
+                          "tap_action": {
+                            "action": "navigate",
+                            "navigation_path": "#"
+                          }
+                        },
                         "button_type": "name",
-                        "card_layout": "normal",
+                        "card_layout": "large",
                         "card_type": "button",
                         "icon": "mdi:close",
                         "name": "Keep Alarm On (Close)",
+                        "styles": ".bubble-button-card-container {\n  width: 100% !important;\n  cursor: pointer !important;\n}\n",
                         "tap_action": {
                           "action": "navigate",
                           "navigation_path": "#"
@@ -2679,11 +2838,18 @@
                         "type": "markdown"
                       },
                       {
+                        "button_action": {
+                          "tap_action": {
+                            "action": "navigate",
+                            "navigation_path": "#"
+                          }
+                        },
                         "button_type": "name",
-                        "card_layout": "normal",
+                        "card_layout": "large",
                         "card_type": "button",
                         "icon": "mdi:close",
                         "name": "Close",
+                        "styles": ".bubble-button-card-container {\n  width: 100% !important;\n  cursor: pointer !important;\n}\n",
                         "tap_action": {
                           "action": "navigate",
                           "navigation_path": "#"
@@ -2745,12 +2911,18 @@
                         "type": "markdown"
                       },
                       {
+                        "button_action": {
+                          "tap_action": {
+                            "action": "perform-action",
+                            "perform_action": "script.guest_mode_enable_with_eco_water_heater"
+                          }
+                        },
                         "button_type": "name",
                         "card_layout": "large",
                         "card_type": "button",
                         "icon": "mdi:water-boiler",
                         "name": "Enable Guest Mode + Eco / Energy Saver",
-                        "styles": ".bubble-button-card-container {\n  background: rgba(245, 158, 11, 0.30) !important;\n  border: 1.5px solid rgba(251, 191, 36, 0.95) !important;\n}\n",
+                        "styles": ".bubble-button-card-container {\n  width: 100% !important;\n  cursor: pointer !important;\n  background: rgba(245, 158, 11, 0.30) !important;\n  border: 1.5px solid rgba(251, 191, 36, 0.95) !important;\n}\n",
                         "tap_action": {
                           "action": "perform-action",
                           "perform_action": "script.guest_mode_enable_with_eco_water_heater"
@@ -2758,11 +2930,18 @@
                         "type": "custom:bubble-card"
                       },
                       {
+                        "button_action": {
+                          "tap_action": {
+                            "action": "perform-action",
+                            "perform_action": "script.guest_mode_enable_only"
+                          }
+                        },
                         "button_type": "name",
-                        "card_layout": "normal",
+                        "card_layout": "large",
                         "card_type": "button",
                         "icon": "mdi:account-group",
                         "name": "Enable Guest Mode (Keep Current Mode)",
+                        "styles": ".bubble-button-card-container {\n  width: 100% !important;\n  cursor: pointer !important;\n}\n",
                         "tap_action": {
                           "action": "perform-action",
                           "perform_action": "script.guest_mode_enable_only"
@@ -2770,11 +2949,18 @@
                         "type": "custom:bubble-card"
                       },
                       {
+                        "button_action": {
+                          "tap_action": {
+                            "action": "navigate",
+                            "navigation_path": "#"
+                          }
+                        },
                         "button_type": "name",
-                        "card_layout": "normal",
+                        "card_layout": "large",
                         "card_type": "button",
                         "icon": "mdi:close",
                         "name": "Cancel",
+                        "styles": ".bubble-button-card-container {\n  width: 100% !important;\n  cursor: pointer !important;\n}\n",
                         "tap_action": {
                           "action": "navigate",
                           "navigation_path": "#"
@@ -2806,12 +2992,18 @@
                         "type": "markdown"
                       },
                       {
+                        "button_action": {
+                          "tap_action": {
+                            "action": "perform-action",
+                            "perform_action": "script.guest_mode_enable_only"
+                          }
+                        },
                         "button_type": "name",
                         "card_layout": "large",
                         "card_type": "button",
                         "icon": "mdi:account-group",
                         "name": "Enable Guest Mode",
-                        "styles": ".bubble-button-card-container {\n  background: rgba(245, 158, 11, 0.30) !important;\n  border: 1.5px solid rgba(251, 191, 36, 0.95) !important;\n}\n",
+                        "styles": ".bubble-button-card-container {\n  width: 100% !important;\n  cursor: pointer !important;\n  background: rgba(245, 158, 11, 0.30) !important;\n  border: 1.5px solid rgba(251, 191, 36, 0.95) !important;\n}\n",
                         "tap_action": {
                           "action": "perform-action",
                           "perform_action": "script.guest_mode_enable_only"
@@ -2819,11 +3011,18 @@
                         "type": "custom:bubble-card"
                       },
                       {
+                        "button_action": {
+                          "tap_action": {
+                            "action": "navigate",
+                            "navigation_path": "#"
+                          }
+                        },
                         "button_type": "name",
-                        "card_layout": "normal",
+                        "card_layout": "large",
                         "card_type": "button",
                         "icon": "mdi:close",
                         "name": "Cancel",
+                        "styles": ".bubble-button-card-container {\n  width: 100% !important;\n  cursor: pointer !important;\n}\n",
                         "tap_action": {
                           "action": "navigate",
                           "navigation_path": "#"
@@ -2856,12 +3055,18 @@
                       },
                       {
                         "card": {
+                          "button_action": {
+                            "tap_action": {
+                              "action": "perform-action",
+                              "perform_action": "script.water_heater_set_eco"
+                            }
+                          },
                           "button_type": "name",
                           "card_layout": "large",
                           "card_type": "button",
                           "icon": "mdi:water-boiler",
                           "name": "Switch Water Heater to Eco / Energy Saver",
-                          "styles": ".bubble-button-card-container {\n  background: rgba(245, 158, 11, 0.30) !important;\n  border: 1.5px solid rgba(251, 191, 36, 0.95) !important;\n}\n",
+                          "styles": ".bubble-button-card-container {\n  width: 100% !important;\n  cursor: pointer !important;\n  background: rgba(245, 158, 11, 0.30) !important;\n  border: 1.5px solid rgba(251, 191, 36, 0.95) !important;\n}\n",
                           "tap_action": {
                             "action": "perform-action",
                             "perform_action": "script.water_heater_set_eco"
@@ -2879,11 +3084,18 @@
                       },
                       {
                         "card": {
+                          "button_action": {
+                            "tap_action": {
+                              "action": "perform-action",
+                              "perform_action": "script.water_heater_set_heat_pump"
+                            }
+                          },
                           "button_type": "name",
-                          "card_layout": "normal",
+                          "card_layout": "large",
                           "card_type": "button",
                           "icon": "mdi:heat-pump-outline",
                           "name": "Revert Water Heater to Heat Pump Now",
+                          "styles": ".bubble-button-card-container {\n  width: 100% !important;\n  cursor: pointer !important;\n}\n",
                           "tap_action": {
                             "action": "perform-action",
                             "perform_action": "script.water_heater_set_heat_pump"
@@ -2900,12 +3112,21 @@
                         "type": "conditional"
                       },
                       {
+                        "button_action": {
+                          "tap_action": {
+                            "action": "perform-action",
+                            "perform_action": "input_boolean.turn_off",
+                            "target": {
+                              "entity_id": "input_boolean.guest_mode"
+                            }
+                          }
+                        },
                         "button_type": "name",
-                        "card_layout": "normal",
+                        "card_layout": "large",
                         "card_type": "button",
                         "icon": "mdi:account-group-outline",
                         "name": "Turn Off Guest Mode",
-                        "styles": ".bubble-button-card-container {\n  background: rgba(239, 68, 68, 0.18) !important;\n  border: 1px solid rgba(248, 113, 113, 0.65) !important;\n}\n",
+                        "styles": ".bubble-button-card-container {\n  width: 100% !important;\n  cursor: pointer !important;\n  background: rgba(239, 68, 68, 0.18) !important;\n  border: 1px solid rgba(248, 113, 113, 0.65) !important;\n}\n",
                         "tap_action": {
                           "action": "perform-action",
                           "perform_action": "input_boolean.turn_off",
@@ -2916,11 +3137,18 @@
                         "type": "custom:bubble-card"
                       },
                       {
+                        "button_action": {
+                          "tap_action": {
+                            "action": "navigate",
+                            "navigation_path": "#"
+                          }
+                        },
                         "button_type": "name",
-                        "card_layout": "normal",
+                        "card_layout": "large",
                         "card_type": "button",
                         "icon": "mdi:close",
                         "name": "Close",
+                        "styles": ".bubble-button-card-container {\n  width: 100% !important;\n  cursor: pointer !important;\n}\n",
                         "tap_action": {
                           "action": "navigate",
                           "navigation_path": "#"
