@@ -1,0 +1,12 @@
+---
+# yaml-language-server: $schema=https://json.schemastore.org/kustomization
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+resources:
+  - ./pvc.yaml
+  - ./helmrelease.yaml
+  - ./backendtrafficpolicy.yaml
+labels:
+  - pairs:
+      app.kubernetes.io/name: open-webui
+      app.kubernetes.io/instance: open-webui

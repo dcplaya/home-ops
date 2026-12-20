@@ -11,4 +11,5 @@ components:
 resources:
 - ./atuin/ks.yaml
 - ./echo/ks.yaml
+- ./open-webui/ks.yaml
 - ./theia/ks.yaml
