@@ -113,6 +113,7 @@ spec:
                 ln -sf "$(/home/coder/.local/bin/mise -C /tmp which rg)" /home/coder/.local/bin/rg
                 ln -sf "$(/home/coder/.local/bin/mise -C /tmp which krew)" /home/coder/.local/bin/kubectl-krew
                 ln -sf "$(/home/coder/.local/bin/mise -C /tmp which tmux)" /home/coder/.local/bin/tmux
+                ln -sf "$(/home/coder/.local/bin/mise -C /tmp which cline)" /home/coder/.local/bin/cline
                 eval "$(/home/coder/.local/bin/mise -C /tmp hook-env -s bash)"
 
                 # 5. Standalone Zsh, Oh My Zsh, common plugins, and CLI completions (persisted on no-backup misc PVC)
@@ -537,6 +538,26 @@ spec:
                   printf '%s\n' "$SYSROOT_HASH" > "$SYSROOT/.manifest"
                   rm -rf "$APT_TMP"
                   echo "Installed common Debian Bookworm CLI packages into $SYSROOT"
+                fi
+
+                # 10. Cline IDE extension (GitHub release VSIX, persisted in ~/.theia-ide/deployedPlugins)
+                # renovate: datasource=github-releases depName=cline/cline
+                CLINE_VSIX_TAG=v4.1.30
+                CLINE_VSIX_VER="$${CLINE_VSIX_TAG#v}"
+                THEIA_PLUGINS_DIR="/home/coder/.theia-ide/deployedPlugins"
+                CLINE_PLUGIN_DIR="$THEIA_PLUGINS_DIR/saoudrizwan.claude-dev@$CLINE_VSIX_VER"
+                if [ ! -d "$CLINE_PLUGIN_DIR/extension" ]; then
+                  echo "Installing Cline Theia extension ($CLINE_VSIX_TAG)..."
+                  mkdir -p "$THEIA_PLUGINS_DIR"
+                  rm -rf /tmp/cline.vsix /tmp/cline-vsix
+                  curl -fsSL "https://github.com/cline/cline/releases/download/$CLINE_VSIX_TAG/cline-$CLINE_VSIX_VER.vsix" -o /tmp/cline.vsix
+                  /home/coder/.local/bin/unzip -q /tmp/cline.vsix -d /tmp/cline-vsix
+                  rm -rf "$THEIA_PLUGINS_DIR"/saoudrizwan.claude-dev@*
+                  mv /tmp/cline-vsix "$CLINE_PLUGIN_DIR"
+                  rm -f /tmp/cline.vsix
+                  echo "Installed Cline Theia extension $CLINE_VSIX_VER"
+                else
+                  echo "Cline Theia extension already installed: $CLINE_VSIX_VER"
                 fi
             env:
               HOME: "/home/coder"
