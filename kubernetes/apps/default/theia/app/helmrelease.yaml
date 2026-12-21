@@ -59,7 +59,7 @@ spec:
           init-tools:
             image:
               repository: docker.io/library/buildpack-deps
-              tag: "bookworm-curl@sha256:47829a8a72a39ce95fd43d0676572a3e6b7488caa2d6cadae9fe90b0ff77e755"
+              tag: "bookworm-curl@sha256:cd11f7acb225fde8cc209fcd43d870a61a0a77cddaa7928c7f8a849ebf1c6387"
               pullPolicy: IfNotPresent
             command:
               - /bin/bash
