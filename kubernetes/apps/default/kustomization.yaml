@@ -12,4 +12,5 @@ resources:
 - ./atuin/ks.yaml
 - ./echo/ks.yaml
 - ./open-webui/ks.yaml
+- ./searxng/ks.yaml
 - ./theia/ks.yaml
