@@ -248,7 +248,7 @@ nodes:
   installDisk: "/dev/disk/by-id/nvme-KBG50ZNV256G_KIOXIA_135PH3TSQMKK"
   machineSpec:
     secureboot: false
-  talosImageURL: factory.talos.dev/installer/6283eac21dabbcb3ffffcea234a5e0de77e016f1398fa64fafb34c0a4fa16904
+  talosImageURL: factory.talos.dev/installer/569f022fc1d2fc1e5c48d2d5311f8a0738cd9cb30bc1e0e07a5f5a355b06a83d
   controlPlane: false
   networkInterfaces:
   - interface: bond0
