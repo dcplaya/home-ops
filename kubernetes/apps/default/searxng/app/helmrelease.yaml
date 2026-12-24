@@ -29,7 +29,6 @@ spec:
             env:
               TZ: America/Los_Angeles
               SEARXNG_PORT: &port 8080
-              SEARXNG_BASE_URL: "https://searxng.${SECRET_DOMAIN}"
               SEARXNG_LIMITER: "false"
               SEARXNG_IMAGE_PROXY: "true"
               SEARXNG_PUBLIC_INSTANCE: "false"
@@ -102,6 +101,7 @@ spec:
                 - html
                 - json
             server:
+              base_url: false
               limiter: false
               image_proxy: true
               public_instance: false
@@ -126,7 +126,8 @@ spec:
     route:
       app:
         hostnames:
-          - "{{ .Release.Name }}.${SECRET_DOMAIN}"
+          - "search.elcarpenter.com"
+          - "searxng.elcarpenter.com"
         parentRefs:
           - name: envoy-internal
             namespace: network
@@ -135,3 +136,9 @@ spec:
           - backendRefs:
               - identifier: app
                 port: *port
+            filters:
+              - type: RequestHeaderModifier
+                requestHeaderModifier:
+                  set:
+                    - name: X-Scheme
+                      value: https
