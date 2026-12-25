@@ -28,6 +28,7 @@ spec:
       GATUS_PATH: /web/index.html
       VOLSYNC_CAPACITY: 400Gi
       VOLSYNC_CACHE_CAPACITY: 100Gi
+      VOLSYNC_CACHE_SNAPSHOTCLASS: ceph-blockpool-nvme
       VOLSYNC_CLAIM: *app
       VOLSYNC_COPYMETHOD: Direct
       VOLSYNC_STORAGECLASS: ceph-blockpool-nvme
