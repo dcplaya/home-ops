@@ -232,7 +232,7 @@
           "display_name": "Washer / Dryer"
         },
         {
-          "washer_state": "select.garage_samsung_washer_da_wm_tp1_21_common_cycle"
+          "washer_state": "sensor.garage_samsung_washer_da_wm_tp1_21_common_cycle"
         },
         {
           "washer_remaining_time": "sensor.garage_samsung_washer_da_wm_tp1_21_common_completion_time"
