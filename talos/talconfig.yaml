@@ -28,7 +28,7 @@ nodes:
   installDisk: "/dev/disk/by-id/nvme-Apacer_AS2280P4_512GB_N32339112883"
   machineSpec:
     secureboot: false
-  talosImageURL: factory.talos.dev/installer/6283eac21dabbcb3ffffcea234a5e0de77e016f1398fa64fafb34c0a4fa16904
+  talosImageURL: factory.talos.dev/installer/569f022fc1d2fc1e5c48d2d5311f8a0738cd9cb30bc1e0e07a5f5a355b06a83d
   controlPlane: true
   networkInterfaces:
   - interface: bond0
@@ -64,7 +64,7 @@ nodes:
   installDisk: "/dev/disk/by-id/nvme-Apacer_AS2280P4_512GB_N32339112870"
   machineSpec:
     secureboot: false
-  talosImageURL: factory.talos.dev/installer/6283eac21dabbcb3ffffcea234a5e0de77e016f1398fa64fafb34c0a4fa16904
+  talosImageURL: factory.talos.dev/installer/569f022fc1d2fc1e5c48d2d5311f8a0738cd9cb30bc1e0e07a5f5a355b06a83d
   controlPlane: true
   networkInterfaces:
   - interface: bond0
@@ -96,7 +96,7 @@ nodes:
   installDisk: "/dev/disk/by-id/nvme-WDC_PC_SN730_SDBQNTY-256G-1001_200955804009"
   machineSpec:
     secureboot: false
-  talosImageURL: factory.talos.dev/installer/6283eac21dabbcb3ffffcea234a5e0de77e016f1398fa64fafb34c0a4fa16904
+  talosImageURL: factory.talos.dev/installer/569f022fc1d2fc1e5c48d2d5311f8a0738cd9cb30bc1e0e07a5f5a355b06a83d
   controlPlane: true
   networkInterfaces:
   - interface: bond0
@@ -128,7 +128,7 @@ nodes:
   installDisk: "/dev/disk/by-id/nvme-GV-128_2280_0013413003989"
   machineSpec:
     secureboot: false
-  talosImageURL: factory.talos.dev/installer/6283eac21dabbcb3ffffcea234a5e0de77e016f1398fa64fafb34c0a4fa16904
+  talosImageURL: factory.talos.dev/installer/569f022fc1d2fc1e5c48d2d5311f8a0738cd9cb30bc1e0e07a5f5a355b06a83d
   controlPlane: false
   networkInterfaces:
   - interface: bond0
@@ -158,7 +158,7 @@ nodes:
   installDisk: "/dev/disk/by-id/nvme-H10_HBRPEKNX0101A_NVMe_INTEL_256GB_PHTE9121016M256D-1"
   machineSpec:
     secureboot: false
-  talosImageURL: factory.talos.dev/installer/6283eac21dabbcb3ffffcea234a5e0de77e016f1398fa64fafb34c0a4fa16904
+  talosImageURL: factory.talos.dev/installer/569f022fc1d2fc1e5c48d2d5311f8a0738cd9cb30bc1e0e07a5f5a355b06a83d
   controlPlane: false
   networkInterfaces:
   - interface: bond0
@@ -188,7 +188,7 @@ nodes:
   installDisk: "/dev/disk/by-id/nvme-INTEL_HBRPEKNX0101AH_PHTE14000036256D-1"
   machineSpec:
     secureboot: false
-  talosImageURL: factory.talos.dev/installer/6283eac21dabbcb3ffffcea234a5e0de77e016f1398fa64fafb34c0a4fa16904
+  talosImageURL: factory.talos.dev/installer/569f022fc1d2fc1e5c48d2d5311f8a0738cd9cb30bc1e0e07a5f5a355b06a83d
   controlPlane: false
   networkInterfaces:
   - interface: bond0
@@ -218,7 +218,7 @@ nodes:
   installDisk: "/dev/disk/by-id/nvme-H10_HBRPEKNX0101A_NVMe_INTEL_256GB_BTTE90320FN0256D-1"
   machineSpec:
     secureboot: false
-  talosImageURL: factory.talos.dev/installer/6283eac21dabbcb3ffffcea234a5e0de77e016f1398fa64fafb34c0a4fa16904
+  talosImageURL: factory.talos.dev/installer/569f022fc1d2fc1e5c48d2d5311f8a0738cd9cb30bc1e0e07a5f5a355b06a83d
   controlPlane: false
   networkInterfaces:
   - interface: bond0
