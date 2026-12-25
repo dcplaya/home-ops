@@ -29,7 +29,9 @@ spec:
             env:
               TZ: America/Los_Angeles
               PORT: &port 8080
-              MCP_API_KEY: ${MCP_API_KEY}
+            envFrom:
+              - secretRef:
+                  name: unifi-mcp-api-key
             probes:
               liveness:
                 enabled: true

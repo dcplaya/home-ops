@@ -62,6 +62,31 @@ This PR adds the Unifi MCP deployment configuration following the same patterns 
 - Resources are limited to prevent overconsumption
 ```
 
+## Secret Management
+
+The repository uses 1Password and External Secrets for managing secrets. Agents should create deployments that:
+- Reference secrets through ExternalSecret resources
+- Use proper secret naming conventions
+- Follow the established patterns in the repository for secret management
+
+### Example ExternalSecret Usage
+```yaml
+apiVersion: external-secrets.io/v1beta1
+kind: ExternalSecret
+metadata:
+  name: unifi-mcp-api-key
+spec:
+  secretStoreRef:
+    name: onedr0p-1password
+    kind: ClusterSecretStore
+  target:
+    name: unifi-mcp-api-key
+  data:
+  - secretKey: api-key
+    remoteRef:
+      key: Unifi MCP/API Key
+```
+
 ## Available Tools and Commands
 
 The agent has access to:
