@@ -20,12 +20,24 @@ spec:
         annotations:
           reloader.stakater.com/auto: "true"
 
-        containers:
-          app:
-            image:
+        initContainers:
+          init-cache:
+            image: &image
               repository: ghcr.io/searxng/searxng
               tag: 2026.12.20-7338ddb46@sha256:2b47da01dfc34514f5ccd2f1e20e0577393ab357647e1aeeef3154b8b34275e7
               pullPolicy: IfNotPresent
+            command:
+              - mkdir
+              - -p
+              - /cache/searxng
+            securityContext:
+              allowPrivilegeEscalation: false
+              readOnlyRootFilesystem: true
+              capabilities: { drop: ["ALL"] }
+
+        containers:
+          app:
+            image: *image
             env:
               TZ: America/Los_Angeles
               SEARXNG_PORT: &port 8080
@@ -116,8 +128,13 @@ spec:
             readOnly: true
       cache:
         type: emptyDir
-        globalMounts:
-          - path: /var/cache/searxng
+        advancedMounts:
+          searxng:
+            init-cache:
+              - path: /cache
+            app:
+              - path: /var/cache/searxng
+                subPath: searxng
       tmp:
         type: emptyDir
         globalMounts:
