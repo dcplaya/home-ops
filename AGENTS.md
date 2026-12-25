@@ -22,6 +22,13 @@ gh pr create \
   --base main
 ```
 
+## Branching Strategy
+
+All agent-created branches are to be based on the `main` branch unless explicitly instructed otherwise. This ensures:
+- Consistency with the current stable state of the repository
+- Proper integration with existing changes and updates
+- Clean separation between feature work and base code
+
 ## Agent PR Creation Best Practices
 
 When creating PRs, the agent follows these guidelines:
