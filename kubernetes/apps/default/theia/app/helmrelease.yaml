@@ -566,7 +566,7 @@ spec:
           app:
             image:
               repository: ghcr.io/eclipse-theia/theia-ide/theia-ide
-              tag: "1.77.0@sha256:b6322ffbd98d199a116b2cb9d50a2f4f9321823413800042ebf09e92b8305bc0"
+              tag: "1.78.100@sha256:2358bce0800576b3bce5cad563c9f9277b50e09b0f06c98a8806a24b0751dd17"
               pullPolicy: IfNotPresent
             args:
               - /home/coder/GitProjects/home-ops.theia-workspace
