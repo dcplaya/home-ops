@@ -95,7 +95,122 @@ spec:
                   echo "atuin already installed: $(/home/coder/.local/bin/atuin --version)"
                 fi
 
-                # 4. Global CLI & Kubernetes tools via mise (pinned in ConfigMap for Renovate, persisted on no-backup misc PVC)
+                # 4. Common Debian Bookworm runtime libraries & CLI packages (persisted in ~/.local/sysroot on no-backup misc PVC)
+                #    Runs fully non-root; thin wrappers in ~/.local/bin scope LD_LIBRARY_PATH per tool without affecting Theia/Node.
+                #    Runs before mise so libatomic.so.1 is available to Node 25+ binaries inside buildpack-deps:bookworm-curl.
+                SYSROOT="/home/coder/.local/sysroot"
+                APT_PKGS="libatomic1 iputils-ping iputils-tracepath bind9-dnsutils bind9-host iproute2 netcat-openbsd curl wget traceroute mtr-tiny whois lsof htop procps less nano vim xxd rsync tree unzip zip file strace tcpdump nmap net-tools"
+                SYSROOT_CMDS="ping ping6 tracepath dig nslookup host delv nsupdate ip ss bridge nc netcat curl wget traceroute traceroute6 mtr mtr-packet whois lsof htop ps top free watch pgrep pkill uptime sysctl less nano vim vim.basic vimdiff xxd rsync tree unzip zip file strace tcpdump nmap netstat ifconfig arp route"
+                SYSROOT_HASH="$(printf '%s\n%s\n' "$APT_PKGS" "$SYSROOT_CMDS" | sha256sum | awk '{print $1}')"
+                if [ -f "$SYSROOT/.manifest" ] && [ "$(cat "$SYSROOT/.manifest")" = "$SYSROOT_HASH" ] && [ -x "/home/coder/.local/bin/dig" ] && [ -x "/home/coder/.local/bin/ping" ] && [ -e "$SYSROOT/libatomic/libatomic.so.1" ]; then
+                  echo "Debian Bookworm CLI sysroot already up to date"
+                else
+                  echo "Installing common Debian Bookworm packages into $SYSROOT..."
+                  APT_TMP="/tmp/apt-sysroot"
+                  rm -rf "$APT_TMP" "$${SYSROOT}.tmp"
+                  mkdir -p "$${SYSROOT}.tmp" "$APT_TMP/state/lists/partial" "$APT_TMP/cache/archives/partial" "$APT_TMP/empty"
+                  : > "$APT_TMP/status"
+
+                  APT_OPTS=(
+                    -o "Dir::State=$APT_TMP/state"
+                    -o "Dir::State::status=$APT_TMP/status"
+                    -o "Dir::Cache=$APT_TMP/cache"
+                    -o "Dir::Etc::Parts=$APT_TMP/empty"
+                    -o "Debug::NoLocking=1"
+                    -o "APT::Sandbox::User="
+                  )
+                  apt-get "$${APT_OPTS[@]}" update -qq
+                  apt-get "$${APT_OPTS[@]}" install --download-only --no-install-recommends -y -qq $APT_PKGS
+
+                  for deb in "$APT_TMP"/cache/archives/*.deb; do
+                    base="$(basename "$deb")"
+                    case "$base" in
+                      libc6_*|libc-bin_*|gcc-*-base_*|libgcc-s1_*|libstdc++6_*|base-files_*|base-passwd_*|debianutils_*|debconf_*|tzdata_*|dpkg_*|perl-base_*|mawk_*|sed_*|coreutils_*|bash_*|dash_*|grep_*|gzip_*|tar_*|findutils_*|diffutils_*|util-linux_*|login_*|passwd_*|sysvinit-utils_*|init-system-helpers_*|ncurses-base_*)
+                        continue
+                        ;;
+                    esac
+                    dpkg-deb -x "$deb" "$${SYSROOT}.tmp"
+                  done
+
+                  # Never shadow core glibc/libstdc++ shared objects from the base container
+                  find "$${SYSROOT}.tmp" -type f \( \
+                    -name 'libc.so*' -o -name 'libm.so*' -o -name 'libdl.so*' -o -name 'libpthread.so*' \
+                    -o -name 'librt.so*' -o -name 'ld-linux*.so*' -o -name 'libresolv.so*' \
+                    -o -name 'libnss_*.so*' -o -name 'libgcc_s.so*' -o -name 'libstdc++.so*' \
+                  \) -delete 2>/dev/null || true
+
+                  # Isolate libatomic.so.1 in its own directory so init-tools can expose it to Node 25+
+                  # without shadowing any other shared libraries from the base container.
+                  mkdir -p "$${SYSROOT}.tmp/libatomic"
+                  for lib_base in "$${SYSROOT}.tmp/usr/lib" "$${SYSROOT}.tmp/lib"; do
+                    [ -d "$lib_base" ] || continue
+                    find "$lib_base" -maxdepth 3 -name 'libatomic.so.1*' -exec cp -a {} "$${SYSROOT}.tmp/libatomic/" \;
+                  done
+                  if [ ! -e "$${SYSROOT}.tmp/libatomic/libatomic.so.1" ]; then
+                    echo "ERROR: libatomic.so.1 not found in extracted sysroot" >&2
+                    exit 1
+                  fi
+
+                  rm -rf "$SYSROOT"
+                  mv "$${SYSROOT}.tmp" "$SYSROOT"
+
+                  LIB_DIRS="$(find "$SYSROOT/usr/lib" "$SYSROOT/lib" -maxdepth 3 -name '*.so*' ! -path '*/perl/*' 2>/dev/null | xargs -r -n1 dirname | sort -u | paste -sd: -)"
+                  VIM_RUNTIME="$(find "$SYSROOT/usr/share/vim" -maxdepth 1 -type d -name 'vim*' 2>/dev/null | head -n1 || true)"
+
+                  for cmd in $SYSROOT_CMDS; do
+                    target=""
+                    for dir in usr/bin bin usr/sbin sbin; do
+                      if [ -e "$SYSROOT/$dir/$cmd" ]; then
+                        target="$SYSROOT/$dir/$cmd"
+                        break
+                      fi
+                    done
+                    if [ -z "$target" ]; then
+                      case "$cmd" in
+                        nc|netcat) target="$SYSROOT/bin/nc.openbsd" ;;
+                        vim|vimdiff) target="$SYSROOT/usr/bin/vim.basic" ;;
+                        traceroute) target="$SYSROOT/usr/bin/traceroute.db" ;;
+                        traceroute6) target="$SYSROOT/usr/bin/traceroute6.db" ;;
+                      esac
+                    fi
+                    if [ -n "$target" ] && [ -e "$target" ]; then
+                      extra_env=""
+                      extra_args=""
+                      case "$cmd" in
+                        vim|vim.basic)
+                          [ -n "$VIM_RUNTIME" ] && extra_env="export VIMRUNTIME=\"$VIM_RUNTIME\""
+                          ;;
+                        vimdiff)
+                          [ -n "$VIM_RUNTIME" ] && extra_env="export VIMRUNTIME=\"$VIM_RUNTIME\""
+                          extra_args="-d "
+                          ;;
+                        file)
+                          [ -f "$SYSROOT/usr/lib/file/magic.mgc" ] && extra_env="export MAGIC=\"$SYSROOT/usr/lib/file/magic.mgc\""
+                          ;;
+                        nmap)
+                          [ -d "$SYSROOT/usr/share/nmap" ] && extra_env="export NMAPDIR=\"$SYSROOT/usr/share/nmap\""
+                          ;;
+                      esac
+                      cat > "/home/coder/.local/bin/$cmd" <<WRAP
+                #!/bin/sh
+                export LD_LIBRARY_PATH="$LIB_DIRS\$${LD_LIBRARY_PATH:+:\$LD_LIBRARY_PATH}"
+                $extra_env
+                exec "$target" $${extra_args}"\$@"
+                WRAP
+                      chmod +x "/home/coder/.local/bin/$cmd"
+                    fi
+                  done
+
+                  printf '%s\n' "$SYSROOT_HASH" > "$SYSROOT/.manifest"
+                  rm -rf "$APT_TMP"
+                  echo "Installed common Debian Bookworm CLI packages into $SYSROOT"
+                fi
+
+                # Expose isolated libatomic.so.1 during init-tools so Node 25+ (mise/npm) runs in buildpack-deps:bookworm-curl
+                # (the main theia-ide container is based on node:*-bookworm-slim which already ships libatomic1).
+                export LD_LIBRARY_PATH="$SYSROOT/libatomic$${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
+
+                # 5. Global CLI & Kubernetes tools via mise (pinned in ConfigMap for Renovate, persisted on no-backup misc PVC)
                 MISE_CONFIG="/home/coder/.config/mise/config.toml"
                 MISE_CHANGED=false
                 mkdir -p /home/coder/.config/mise
@@ -116,7 +231,7 @@ spec:
                 ln -sf "$(/home/coder/.local/bin/mise -C /tmp which cline)" /home/coder/.local/bin/cline
                 eval "$(/home/coder/.local/bin/mise -C /tmp hook-env -s bash)"
 
-                # 5. Standalone Zsh, Oh My Zsh, common plugins, and CLI completions (persisted on no-backup misc PVC)
+                # 6. Standalone Zsh, Oh My Zsh, common plugins, and CLI completions (persisted on no-backup misc PVC)
                 if [ ! -x "/home/coder/.local/bin/zsh" ]; then
                   echo "Installing standalone Zsh..."
                   curl -fsSL https://raw.githubusercontent.com/romkatv/zsh-bin/master/install -o /tmp/install-zsh.sh
@@ -284,7 +399,7 @@ spec:
                 EOF
                 fi
 
-                # 5b. Configure tmux and auto-attach helper for persistent terminal sessions
+                # 6b. Configure tmux and auto-attach helper for persistent terminal sessions
                 if [ ! -f "/home/coder/.tmux.conf" ]; then
                   cat <<'EOF' > /home/coder/.tmux.conf
                 # Terminal & color support (works cleanly with Theia xterm.js)
@@ -385,7 +500,7 @@ spec:
                 EOF
                 fi
 
-                # 6. Ensure ~/.bashrc activates PATH, mise, krew, and atuin, and ~/.profile sources ~/.bashrc (idempotent)
+                # 7. Ensure ~/.bashrc activates PATH, mise, krew, and atuin, and ~/.profile sources ~/.bashrc (idempotent)
                 BASHRC="/home/coder/.bashrc"
                 touch "$BASHRC"
                 grep -qF '/home/coder/.local/bin' "$BASHRC" || echo 'export PATH="/home/coder/.local/bin:$PATH"' >> "$BASHRC"
@@ -396,7 +511,7 @@ spec:
                 touch "$PROFILE"
                 grep -qF '. "$HOME/.bashrc"' "$PROFILE" || echo '[ -f "$HOME/.bashrc" ] && . "$HOME/.bashrc"' >> "$PROFILE"
 
-                # 7. Install SSH and SOPS age keys with 0600 permissions
+                # 8. Install SSH and SOPS age keys with 0600 permissions
                 #    (avoids kubelet creating parent dirs as root:root, OpenSSH rejecting 0644,
                 #     and single-line/CRLF keys flattened by 1Password)
                 if [ -f "/var/run/secrets/theia/ssh-privkey" ]; then
@@ -413,7 +528,7 @@ spec:
                   install -m 600 /var/run/secrets/theia/age.agekey /home/coder/.config/sops/age/keys.txt
                 fi
 
-                # 8. Ensure in-cluster kubeconfig exists (gives k9s/kubectl an active context using the rotating SA token)
+                # 9. Ensure in-cluster kubeconfig exists (gives k9s/kubectl an active context using the rotating SA token)
                 if [ ! -f "/home/coder/.kube/config" ]; then
                   mkdir -p /home/coder/.kube
                   cat <<'EOF' > /home/coder/.kube/config
@@ -440,104 +555,6 @@ spec:
                 fi
                 if [ -d "/home/coder/GitProjects/home-ops" ] && [ ! -e "/home/coder/GitProjects/home-ops/kubeconfig" ]; then
                   ln -sf /home/coder/.kube/config /home/coder/GitProjects/home-ops/kubeconfig
-                fi
-
-                # 9. Common Debian Bookworm networking & CLI packages (persisted in ~/.local/sysroot on no-backup misc PVC)
-                #    Runs fully non-root; thin wrappers in ~/.local/bin scope LD_LIBRARY_PATH per tool without affecting Theia/Node.
-                SYSROOT="/home/coder/.local/sysroot"
-                APT_PKGS="iputils-ping iputils-tracepath bind9-dnsutils bind9-host iproute2 netcat-openbsd curl wget traceroute mtr-tiny whois lsof htop procps less nano vim xxd rsync tree unzip zip file strace tcpdump nmap net-tools"
-                SYSROOT_CMDS="ping ping6 tracepath dig nslookup host delv nsupdate ip ss bridge nc netcat curl wget traceroute traceroute6 mtr mtr-packet whois lsof htop ps top free watch pgrep pkill uptime sysctl less nano vim vim.basic vimdiff xxd rsync tree unzip zip file strace tcpdump nmap netstat ifconfig arp route"
-                SYSROOT_HASH="$(printf '%s\n%s\n' "$APT_PKGS" "$SYSROOT_CMDS" | sha256sum | awk '{print $1}')"
-                if [ -f "$SYSROOT/.manifest" ] && [ "$(cat "$SYSROOT/.manifest")" = "$SYSROOT_HASH" ] && [ -x "/home/coder/.local/bin/dig" ] && [ -x "/home/coder/.local/bin/ping" ]; then
-                  echo "Debian Bookworm CLI sysroot already up to date"
-                else
-                  echo "Installing common Debian Bookworm packages into $SYSROOT..."
-                  APT_TMP="/tmp/apt-sysroot"
-                  rm -rf "$APT_TMP" "$${SYSROOT}.tmp"
-                  mkdir -p "$${SYSROOT}.tmp" "$APT_TMP/state/lists/partial" "$APT_TMP/cache/archives/partial" "$APT_TMP/empty"
-                  : > "$APT_TMP/status"
-
-                  APT_OPTS=(
-                    -o "Dir::State=$APT_TMP/state"
-                    -o "Dir::State::status=$APT_TMP/status"
-                    -o "Dir::Cache=$APT_TMP/cache"
-                    -o "Dir::Etc::Parts=$APT_TMP/empty"
-                    -o "Debug::NoLocking=1"
-                    -o "APT::Sandbox::User="
-                  )
-                  apt-get "$${APT_OPTS[@]}" update -qq
-                  apt-get "$${APT_OPTS[@]}" install --download-only --no-install-recommends -y -qq $APT_PKGS
-
-                  for deb in "$APT_TMP"/cache/archives/*.deb; do
-                    base="$(basename "$deb")"
-                    case "$base" in
-                      libc6_*|libc-bin_*|gcc-*-base_*|libgcc-s1_*|libstdc++6_*|base-files_*|base-passwd_*|debianutils_*|debconf_*|tzdata_*|dpkg_*|perl-base_*|mawk_*|sed_*|coreutils_*|bash_*|dash_*|grep_*|gzip_*|tar_*|findutils_*|diffutils_*|util-linux_*|login_*|passwd_*|sysvinit-utils_*|init-system-helpers_*|ncurses-base_*)
-                        continue
-                        ;;
-                    esac
-                    dpkg-deb -x "$deb" "$${SYSROOT}.tmp"
-                  done
-
-                  # Never shadow core glibc/libstdc++ shared objects from the base container
-                  find "$${SYSROOT}.tmp" -type f \( \
-                    -name 'libc.so*' -o -name 'libm.so*' -o -name 'libdl.so*' -o -name 'libpthread.so*' \
-                    -o -name 'librt.so*' -o -name 'ld-linux*.so*' -o -name 'libresolv.so*' \
-                    -o -name 'libnss_*.so*' -o -name 'libgcc_s.so*' -o -name 'libstdc++.so*' \
-                  \) -delete 2>/dev/null || true
-
-                  rm -rf "$SYSROOT"
-                  mv "$${SYSROOT}.tmp" "$SYSROOT"
-
-                  LIB_DIRS="$(find "$SYSROOT/usr/lib" "$SYSROOT/lib" -maxdepth 3 -name '*.so*' ! -path '*/perl/*' 2>/dev/null | xargs -r -n1 dirname | sort -u | paste -sd: -)"
-                  VIM_RUNTIME="$(find "$SYSROOT/usr/share/vim" -maxdepth 1 -type d -name 'vim*' 2>/dev/null | head -n1 || true)"
-
-                  for cmd in $SYSROOT_CMDS; do
-                    target=""
-                    for dir in usr/bin bin usr/sbin sbin; do
-                      if [ -e "$SYSROOT/$dir/$cmd" ]; then
-                        target="$SYSROOT/$dir/$cmd"
-                        break
-                      fi
-                    done
-                    if [ -z "$target" ]; then
-                      case "$cmd" in
-                        nc|netcat) target="$SYSROOT/bin/nc.openbsd" ;;
-                        vim|vimdiff) target="$SYSROOT/usr/bin/vim.basic" ;;
-                        traceroute) target="$SYSROOT/usr/bin/traceroute.db" ;;
-                        traceroute6) target="$SYSROOT/usr/bin/traceroute6.db" ;;
-                      esac
-                    fi
-                    if [ -n "$target" ] && [ -e "$target" ]; then
-                      extra_env=""
-                      extra_args=""
-                      case "$cmd" in
-                        vim|vim.basic)
-                          [ -n "$VIM_RUNTIME" ] && extra_env="export VIMRUNTIME=\"$VIM_RUNTIME\""
-                          ;;
-                        vimdiff)
-                          [ -n "$VIM_RUNTIME" ] && extra_env="export VIMRUNTIME=\"$VIM_RUNTIME\""
-                          extra_args="-d "
-                          ;;
-                        file)
-                          [ -f "$SYSROOT/usr/lib/file/magic.mgc" ] && extra_env="export MAGIC=\"$SYSROOT/usr/lib/file/magic.mgc\""
-                          ;;
-                        nmap)
-                          [ -d "$SYSROOT/usr/share/nmap" ] && extra_env="export NMAPDIR=\"$SYSROOT/usr/share/nmap\""
-                          ;;
-                      esac
-                      cat > "/home/coder/.local/bin/$cmd" <<WRAP
-                #!/bin/sh
-                export LD_LIBRARY_PATH="$LIB_DIRS\$${LD_LIBRARY_PATH:+:\$LD_LIBRARY_PATH}"
-                $extra_env
-                exec "$target" $${extra_args}"\$@"
-                WRAP
-                      chmod +x "/home/coder/.local/bin/$cmd"
-                    fi
-                  done
-
-                  printf '%s\n' "$SYSROOT_HASH" > "$SYSROOT/.manifest"
-                  rm -rf "$APT_TMP"
-                  echo "Installed common Debian Bookworm CLI packages into $SYSROOT"
                 fi
 
                 # 10. Cline IDE extension (GitHub release VSIX, persisted in ~/.theia-ide/deployedPlugins)
