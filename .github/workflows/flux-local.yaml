@@ -2,8 +2,16 @@
 name: "Flux Local"
 
 on:
+  workflow_dispatch:
   pull_request:
     branches: ["main"]
+  push:
+    branches: ["main"]
+    paths:
+      - "kubernetes/**"
+      - "scripts/validate.sh"
+      - ".github/workflows/flux-local.yaml"
+      - ".mise.toml"
 
 permissions:
   contents: read
@@ -29,8 +37,16 @@ jobs:
       - name: Detect Changed Files
         id: changed-files
         env:
+          EVENT_NAME: ${{ github.event_name }}
           BASE_SHA: ${{ github.event.pull_request.base.sha }}
         run: |
+          set -euo pipefail
+          if [[ "${EVENT_NAME}" != "pull_request" ]]; then
+            echo "k8s_changed=false" >> "${GITHUB_OUTPUT}"
+            echo "validate_changed=true" >> "${GITHUB_OUTPUT}"
+            exit 0
+          fi
+
           changed="$(git diff --name-only "${BASE_SHA}...HEAD")"
           echo "Changed files:"
           echo "${changed}"
@@ -41,7 +57,7 @@ jobs:
             echo "k8s_changed=false" >> "${GITHUB_OUTPUT}"
           fi
 
-          if echo "${changed}" | grep -qE '^(kubernetes/|scripts/validate\.sh$|\.github/workflows/flux-local\.yaml$)|\.sops\.yaml$'; then
+          if echo "${changed}" | grep -qE '^(kubernetes/|scripts/validate\.sh$|\.github/workflows/flux-local\.yaml$|\.mise\.toml$)|\.sops\.yaml$'; then
             echo "validate_changed=true" >> "${GITHUB_OUTPUT}"
           else
             echo "validate_changed=false" >> "${GITHUB_OUTPUT}"
@@ -65,6 +81,54 @@ jobs:
         with:
           cache: true
           install_args: aqua:yannh/kubeconform aqua:mikefarah/yq
+
+      - name: Compute kubeconform schema cache key
+        id: schema-key
+        run: |
+          set -euo pipefail
+          key_hash="$(
+            python3 - <<'PY'
+          import hashlib, pathlib, re
+
+          h = hashlib.sha256()
+          for p in (pathlib.Path(".mise.toml"), pathlib.Path("scripts/validate.sh")):
+              if p.exists():
+                  h.update(p.read_bytes())
+
+          kinds = set()
+          root = pathlib.Path("kubernetes")
+          for base in (root / "apps", root / "flux"):
+              if not base.exists():
+                  continue
+              for p in sorted(base.rglob("*.yaml")):
+                  s = p.as_posix()
+                  if p.name == "kustomization.yaml" or p.name.endswith(".sops.yaml"):
+                      continue
+                  if "/resources/" in s or "/configmaps/" in s:
+                      continue
+                  text = p.read_text(encoding="utf-8", errors="ignore")
+                  for doc in re.split(r"(?m)^---\s*$", text):
+                      api_m = re.search(r"(?m)^apiVersion:\s*(\S+)", doc)
+                      kind_m = re.search(r"(?m)^kind:\s*(\S+)", doc)
+                      if api_m and kind_m:
+                          kinds.add(f"{api_m.group(1)}|{kind_m.group(1)}")
+
+          for item in sorted(kinds):
+              h.update((item + "\n").encode())
+
+          print(h.hexdigest()[:16])
+          PY
+          )"
+          echo "Schema cache key hash: ${key_hash}"
+          echo "hash=${key_hash}" >> "${GITHUB_OUTPUT}"
+
+      - name: Cache kubeconform schemas
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.cache/kubeconform
+          key: kubeconform-schemas-${{ runner.os }}-${{ steps.schema-key.outputs.hash }}
+          restore-keys: |
+            kubeconform-schemas-${{ runner.os }}-
 
       - name: Validate manifests, SOPS encryption, and chart parity
         run: ./scripts/validate.sh
