@@ -51,6 +51,9 @@ check_oci_pair \
   "kubernetes/apps/rook-ceph/rook-ceph/cluster/helmrelease.yaml"
 
 echo "=== 3. Running kubeconform strict schema validation ==="
+KUBECONFORM_CACHE_DIR="${KUBECONFORM_CACHE_DIR:-${HOME}/.cache/kubeconform}"
+mkdir -p "${KUBECONFORM_CACHE_DIR}"
+
 kubeconform_input="$(
   python3 - <<'PY'
 import pathlib, sys
@@ -77,6 +80,7 @@ PY
 if ! printf '%s' "${kubeconform_input}" | kubeconform \
   -strict \
   -ignore-missing-schemas \
+  -cache "${KUBECONFORM_CACHE_DIR}" \
   -schema-location default \
   -schema-location 'https://raw.githubusercontent.com/datreeio/CRDs-catalog/main/{{.Group}}/{{.ResourceKind}}_{{.ResourceAPIVersion}}.json' \
   -schema-location 'https://kubernetes-schemas.pages.dev/{{.Group}}/{{.ResourceKind}}_{{.ResourceAPIVersion}}.json' \
