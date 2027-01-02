@@ -25,7 +25,7 @@ concurrency:
 env:
   FLATE_PATH: ./kubernetes/apps
   # renovate: datasource=github-releases depName=home-operations/flate
-  FLATE_VERSION: v0.8.3
+  FLATE_VERSION: v0.8.4
 
 jobs:
   flate-test:
